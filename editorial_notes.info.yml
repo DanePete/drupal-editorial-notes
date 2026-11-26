@@ -1,0 +1,12 @@
+name: Editorial Notes
+type: module
+description: 'Comment threads anchored to selected text inside CKEditor 5, with replies, mentions, reactions and a publishing gate. Free and open source.'
+package: Content authoring
+core_version_requirement: ^11.3 || ^12
+configure: editorial_notes.settings
+dependencies:
+  - drupal:ckeditor5
+  - drupal:editor
+  - drupal:filter
+  - drupal:text
+  - drupal:user

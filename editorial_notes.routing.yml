@@ -1,0 +1,163 @@
+# The notes panel's JSON endpoints. Every write needs the X-CSRF-Token header
+# from /session/token, and every route checks access to the content itself:
+# notes are visible only to people who can edit what they are on.
+
+editorial_notes.api.threads:
+  path: '/editorial-notes/{entity_type_id}/{entity_id}/{langcode}/threads'
+  defaults:
+    _controller: '\Drupal\editorial_notes\Controller\NotesApiController::threads'
+  methods: [GET]
+  requirements:
+    _editorial_notes_host_access: 'TRUE'
+    entity_type_id: '[a-z0-9_]+'
+    entity_id: '\d+'
+    langcode: '[a-zA-Z0-9-]+'
+  options:
+    no_cache: TRUE
+
+editorial_notes.api.thread_create:
+  path: '/editorial-notes/{entity_type_id}/{entity_id}/{langcode}/threads'
+  defaults:
+    _controller: '\Drupal\editorial_notes\Controller\NotesApiController::createThread'
+  methods: [POST]
+  requirements:
+    _editorial_notes_host_access: 'TRUE'
+    _csrf_request_header_token: 'TRUE'
+    entity_type_id: '[a-z0-9_]+'
+    entity_id: '\d+'
+    langcode: '[a-zA-Z0-9-]+'
+
+editorial_notes.api.mentions:
+  path: '/editorial-notes/{entity_type_id}/{entity_id}/{langcode}/mentions'
+  defaults:
+    _controller: '\Drupal\editorial_notes\Controller\NotesApiController::mentions'
+  methods: [GET]
+  requirements:
+    _editorial_notes_host_access: 'TRUE'
+    entity_type_id: '[a-z0-9_]+'
+    entity_id: '\d+'
+    langcode: '[a-zA-Z0-9-]+'
+  options:
+    no_cache: TRUE
+
+editorial_notes.api.thread_reply:
+  path: '/editorial-notes/thread/{editorial_note_thread}/messages'
+  defaults:
+    _controller: '\Drupal\editorial_notes\Controller\NotesApiController::reply'
+  methods: [POST]
+  requirements:
+    _entity_access: 'editorial_note_thread.update'
+    _csrf_request_header_token: 'TRUE'
+    editorial_note_thread: '\d+'
+  options:
+    parameters:
+      editorial_note_thread:
+        type: entity:editorial_note_thread
+
+editorial_notes.api.thread_status:
+  path: '/editorial-notes/thread/{editorial_note_thread}/status'
+  defaults:
+    _controller: '\Drupal\editorial_notes\Controller\NotesApiController::status'
+  methods: [POST]
+  requirements:
+    _entity_access: 'editorial_note_thread.update'
+    _csrf_request_header_token: 'TRUE'
+    editorial_note_thread: '\d+'
+  options:
+    parameters:
+      editorial_note_thread:
+        type: entity:editorial_note_thread
+
+editorial_notes.api.thread_move:
+  path: '/editorial-notes/thread/{editorial_note_thread}/anchor'
+  defaults:
+    _controller: '\Drupal\editorial_notes\Controller\NotesApiController::move'
+  methods: [POST]
+  requirements:
+    _entity_access: 'editorial_note_thread.update'
+    _csrf_request_header_token: 'TRUE'
+    editorial_note_thread: '\d+'
+  options:
+    parameters:
+      editorial_note_thread:
+        type: entity:editorial_note_thread
+
+editorial_notes.api.thread_delete:
+  path: '/editorial-notes/thread/{editorial_note_thread}'
+  defaults:
+    _controller: '\Drupal\editorial_notes\Controller\NotesApiController::deleteThread'
+  methods: [DELETE]
+  requirements:
+    _entity_access: 'editorial_note_thread.delete'
+    _csrf_request_header_token: 'TRUE'
+    editorial_note_thread: '\d+'
+  options:
+    parameters:
+      editorial_note_thread:
+        type: entity:editorial_note_thread
+
+editorial_notes.api.message_update:
+  path: '/editorial-notes/message/{editorial_note_message}'
+  defaults:
+    _controller: '\Drupal\editorial_notes\Controller\NotesApiController::updateMessage'
+  methods: [PATCH]
+  requirements:
+    _entity_access: 'editorial_note_message.update'
+    _csrf_request_header_token: 'TRUE'
+    editorial_note_message: '\d+'
+  options:
+    parameters:
+      editorial_note_message:
+        type: entity:editorial_note_message
+
+editorial_notes.api.message_delete:
+  path: '/editorial-notes/message/{editorial_note_message}'
+  defaults:
+    _controller: '\Drupal\editorial_notes\Controller\NotesApiController::deleteMessage'
+  methods: [DELETE]
+  requirements:
+    # Deleting a note's first message deletes the note, which the controller
+    # checks against the note's own delete access as well.
+    _entity_access: 'editorial_note_message.delete'
+    _csrf_request_header_token: 'TRUE'
+    editorial_note_message: '\d+'
+  options:
+    parameters:
+      editorial_note_message:
+        type: entity:editorial_note_message
+
+editorial_notes.api.message_react:
+  path: '/editorial-notes/message/{editorial_note_message}/reactions'
+  defaults:
+    _controller: '\Drupal\editorial_notes\Controller\NotesApiController::react'
+  methods: [POST]
+  requirements:
+    _entity_access: 'editorial_note_message.react'
+    _csrf_request_header_token: 'TRUE'
+    editorial_note_message: '\d+'
+  options:
+    parameters:
+      editorial_note_message:
+        type: entity:editorial_note_message
+
+entity.editorial_note_thread.delete_form:
+  path: '/admin/content/editorial-notes/{editorial_note_thread}/delete'
+  defaults:
+    _entity_form: 'editorial_note_thread.delete'
+    _title: 'Delete note'
+  requirements:
+    _entity_access: 'editorial_note_thread.delete'
+    editorial_note_thread: '\d+'
+  options:
+    _admin_route: TRUE
+    parameters:
+      editorial_note_thread:
+        type: entity:editorial_note_thread
+
+editorial_notes.settings:
+  path: '/admin/config/content/editorial-notes'
+  defaults:
+    _form: '\Drupal\editorial_notes\Form\SettingsForm'
+    _title: 'Editorial notes'
+  requirements:
+    _permission: 'administer editorial notes'

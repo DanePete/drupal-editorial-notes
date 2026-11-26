@@ -1,0 +1,8 @@
+/**
+ * @file
+ * The Add note button on the text format configuration page.
+ */
+
+.ckeditor5-toolbar-button-editorialNote {
+  background-image: url(../icons/note.svg);
+}

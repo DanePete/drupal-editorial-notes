@@ -1,0 +1,29 @@
+{#
+/**
+ * @file
+ * The shell of the notes panel on a content edit form.
+ *
+ * The panel's script fills the list from the notes endpoints; this markup is
+ * what shows before it runs, or if it cannot.
+ *
+ * Available variables:
+ * - panel_attributes: Attributes for the panel, including the
+ *   data-editorial-notes-config the script reads.
+ * - heading_id: The ID of the panel heading.
+ * - saved: Whether the content has been saved, so notes can be added.
+ *
+ * @ingroup themeable
+ */
+#}
+<aside{{ panel_attributes }}>
+  <div class="editorial-notes__header">
+    <h2 id="{{ heading_id }}" class="editorial-notes__title">{{ 'Notes'|t }}</h2>
+  </div>
+  <div class="editorial-notes__body" data-editorial-notes-body>
+    {% if saved %}
+      <p class="editorial-notes__status">{{ 'Loading notes…'|t }}</p>
+    {% else %}
+      <p class="editorial-notes__status">{{ 'You can add notes once this content has been saved for the first time.'|t }}</p>
+    {% endif %}
+  </div>
+</aside>

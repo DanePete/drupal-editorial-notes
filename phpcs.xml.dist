@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset name="editorial_notes">
+  <description>PHP CodeSniffer configuration for Editorial Notes.</description>
+
+  <!-- Keep the extensions in alphabetic order like Core. -->
+  <arg name="extensions" value="engine,inc,info,install,md,module,php,profile,test,theme,txt,yml"/>
+
+  <rule ref="Drupal"/>
+  <rule ref="DrupalPractice"/>
+
+  <!-- Built and installed JavaScript is not ours to lint here. -->
+  <exclude-pattern>*/js/build/*</exclude-pattern>
+  <exclude-pattern>*/node_modules/*</exclude-pattern>
+</ruleset>

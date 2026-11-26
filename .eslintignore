@@ -1,0 +1,3 @@
+# Built by webpack from js/ckeditor5_plugins; lint the source instead.
+js/build/*
+node_modules/

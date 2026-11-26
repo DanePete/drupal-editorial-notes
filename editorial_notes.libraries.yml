@@ -1,0 +1,31 @@
+# The CKEditor 5 plugin, built against core's CKEditor 5 DLL. Rebuild it with
+# "npm run build" after changing js/ckeditor5_plugins.
+ckeditor5:
+  js:
+    js/build/editorialNotes.js: { minified: true }
+  css:
+    theme:
+      css/editorial-notes.editor.css: {}
+  dependencies:
+    - core/ckeditor5
+    - editorial_notes/panel
+
+# The toolbar button's icon on the text format configuration page.
+ckeditor5.admin:
+  css:
+    theme:
+      css/editorial-notes.admin.css: {}
+
+# The notes panel on content edit forms.
+panel:
+  js:
+    js/editorial-notes.utils.js: {}
+    js/editorial-notes.composer.js: {}
+    js/editorial-notes.panel.js: {}
+  css:
+    component:
+      css/editorial-notes.panel.css: {}
+  dependencies:
+    - core/drupal
+    - core/drupal.announce
+    - core/once

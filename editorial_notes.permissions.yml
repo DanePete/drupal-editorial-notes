@@ -1,0 +1,18 @@
+administer editorial notes:
+  title: 'Administer editorial notes'
+  description: 'Change the notes settings, and delete any note or reply, on any content.'
+  restrict access: true
+
+access editorial notes:
+  title: 'Use editorial notes'
+  description: 'See, add, reply to, react to, resolve and reopen notes on content the user can edit. Users who cannot edit a piece of content never see its notes.'
+
+view editorial notes overview:
+  title: 'View the notes overview'
+  description: 'See the overview of notes on all content, including content the user cannot edit. The overview shows the quoted text and who wrote each note.'
+  restrict access: true
+
+publish with open editorial notes:
+  title: 'Publish with open notes'
+  description: 'Publish content even when it has open notes, when the publishing gate is turned on.'
+  restrict access: true

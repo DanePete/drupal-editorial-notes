@@ -1,0 +1,404 @@
+/**
+ * @file
+ * The notes panel on content edit forms.
+ *
+ * Colors come from the surrounding theme where they can (text, background,
+ * links); tints are mixed from the current text color, so the panel follows
+ * light and dark admin themes alike. Buttons use the theme's own .button
+ * styles.
+ */
+
+.editorial-notes {
+  --editorial-notes-border: color-mix(in sRGB, currentColor 22%, transparent);
+  --editorial-notes-tint: color-mix(in sRGB, currentColor 6%, transparent);
+  --editorial-notes-accent: #8a6500;
+  --editorial-notes-danger: #b3261e;
+
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--editorial-notes-border);
+  border-radius: 0.5rem;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+/*
+ * In a two-column form (Claro's breakpoint) the panel stays in view as the
+ * page scrolls, and its list scrolls inside it. In one column it simply
+ * follows the form, so there is never a scroll area inside the page's own.
+ */
+@media (min-width: 61rem) {
+  .editorial-notes-region--sticky {
+    position: sticky;
+    top: calc(var(--drupal-displace-offset-top, 0px) + 1rem);
+  }
+
+  .editorial-notes-region--sticky .editorial-notes__scroller {
+    overflow-y: auto;
+    max-height: calc(100vh - var(--drupal-displace-offset-top, 0px) - 12rem);
+    overscroll-behavior: contain;
+  }
+}
+
+.editorial-notes__title {
+  margin: 0 0 0.75rem;
+  font-size: 1.125rem;
+}
+
+.editorial-notes__title:focus {
+  outline: none;
+}
+
+.editorial-notes__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-end: 0.75rem;
+}
+
+.editorial-notes__filter {
+  padding: 0.25rem 0.75rem;
+  cursor: pointer;
+  color: inherit;
+  border: 1px solid var(--editorial-notes-border);
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+}
+
+.editorial-notes__filter[aria-pressed="true"] {
+  border-color: currentColor;
+  background: var(--editorial-notes-tint);
+  font-weight: 700;
+}
+
+.editorial-notes__filter-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.editorial-notes__refresh {
+  margin-inline-start: auto;
+}
+
+.editorial-notes__hint,
+.editorial-notes__status,
+.editorial-notes__empty,
+.editorial-notes__help,
+.editorial-note__field,
+.editorial-note__notice,
+.editorial-note__meta {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.editorial-notes__hint {
+  margin-block-end: 0.75rem;
+}
+
+.editorial-notes__error {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border-inline-start: 4px solid var(--editorial-notes-danger);
+  background: color-mix(in sRGB, var(--editorial-notes-danger) 8%, transparent);
+}
+
+.editorial-notes__list,
+.editorial-note__messages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.editorial-note {
+  margin-block-end: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--editorial-notes-border);
+  border-inline-start-width: 4px;
+  border-radius: 0.375rem;
+}
+
+.editorial-note.is-active {
+  border-color: currentColor;
+  border-inline-start-width: 6px;
+  border-inline-start-color: var(--editorial-notes-accent);
+  background: var(--editorial-notes-tint);
+}
+
+.editorial-note.is-detached {
+  border-style: dashed;
+}
+
+.editorial-note.is-resolved {
+  border-inline-start-style: dotted;
+}
+
+.editorial-note:focus-visible,
+.editorial-notes button:focus-visible,
+.editorial-notes textarea:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+.editorial-note__context {
+  margin-block-end: 0.5rem;
+}
+
+.editorial-note__quote {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0.125rem 0 0.125rem 0.5rem;
+  cursor: pointer;
+  text-align: start;
+  color: inherit;
+  border: 0;
+  border-inline-start: 3px solid var(--editorial-notes-accent);
+  background: transparent;
+  font: inherit;
+  font-style: italic;
+}
+
+button.editorial-note__quote:hover {
+  text-decoration: underline;
+}
+
+.editorial-note__quote--static {
+  cursor: default;
+}
+
+.editorial-note.is-detached .editorial-note__quote {
+  text-decoration: line-through;
+  border-inline-start-style: dashed;
+}
+
+.editorial-note__field {
+  margin-block-start: 0.25rem;
+  font-weight: 700;
+}
+
+.editorial-note__notice {
+  margin-block-start: 0.25rem;
+}
+
+.editorial-note__message {
+  padding-block: 0.5rem;
+  border-block-start: 1px solid var(--editorial-notes-border);
+}
+
+.editorial-note__message:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.editorial-note__author {
+  font-weight: 700;
+}
+
+.editorial-note__body {
+  margin: 0.25rem 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.editorial-note__mention {
+  padding: 0 0.125rem;
+  border-radius: 0.25rem;
+  background: var(--editorial-notes-tint);
+  font-weight: 700;
+}
+
+.editorial-note__reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-block: 0.25rem;
+}
+
+.editorial-note__reaction {
+  min-width: 2.25rem;
+  min-height: 1.75rem;
+  padding: 0 0.5rem;
+  cursor: pointer;
+  color: inherit;
+  border: 1px solid var(--editorial-notes-border);
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.editorial-note__reaction[aria-pressed="true"] {
+  border-color: currentColor;
+  background: var(--editorial-notes-tint);
+  font-weight: 700;
+}
+
+.editorial-note__reaction:disabled {
+  cursor: default;
+}
+
+/* Quiet until wanted: a bordered chip under every message is noise. */
+.editorial-note__reaction--add {
+  border-color: transparent;
+}
+
+.editorial-note__reaction--add:hover,
+.editorial-note__reaction--add:focus-visible,
+.editorial-note__reaction--add[aria-expanded="true"] {
+  border-color: currentColor;
+}
+
+.editorial-note__palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid var(--editorial-notes-border);
+  border-radius: 0.375rem;
+}
+
+.editorial-note__palette[hidden] {
+  display: none;
+}
+
+.editorial-note__actions,
+.editorial-note__message-actions,
+.editorial-note__confirm,
+.editorial-notes__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-start: 0.5rem;
+}
+
+.editorial-note__actions[hidden] {
+  display: none;
+}
+
+.editorial-note__confirm p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Buttons work without a theme's .button styles too. */
+.editorial-notes__button {
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  cursor: pointer;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 0.375rem;
+  background: transparent;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.editorial-notes__button--primary {
+  font-weight: 700;
+}
+
+.editorial-notes__button--danger {
+  color: var(--editorial-notes-danger);
+}
+
+.editorial-notes__button--link {
+  min-height: 1.5rem;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  color: inherit;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.editorial-notes__button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.editorial-notes__new-note {
+  margin-block-end: 0.75rem;
+  padding: 0.75rem;
+  border: 2px dashed currentColor;
+  border-radius: 0.375rem;
+}
+
+.editorial-notes__quote-preview {
+  margin: 0 0 0.5rem;
+  font-style: italic;
+}
+
+.editorial-notes__composer {
+  margin-block-start: 0.5rem;
+}
+
+.editorial-notes__label {
+  display: block;
+  margin-block-end: 0.25rem;
+  font-weight: 700;
+}
+
+.editorial-notes__field {
+  position: relative;
+}
+
+.editorial-notes__textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 4.5rem;
+  padding: 0.5rem;
+  resize: vertical;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 0.375rem;
+  background: transparent;
+  font: inherit;
+}
+
+.editorial-notes__suggestions {
+  /* In the flow, so the panel's scrolling can never cut it off, and it never
+     covers the buttons below it. */
+  overflow-y: auto;
+  max-height: 14rem;
+  margin: 0.25rem 0 0;
+  padding: 0.25rem;
+  list-style: none;
+  border: 1px solid currentColor;
+  border-radius: 0.375rem;
+  background: Canvas;
+}
+
+.editorial-notes__suggestions[hidden] {
+  display: none;
+}
+
+.editorial-notes__suggestion {
+  padding: 0.375rem 0.5rem;
+  cursor: pointer;
+  border-radius: 0.25rem;
+}
+
+.editorial-notes__suggestion[aria-selected="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+  background: color-mix(in sRGB, currentColor 12%, transparent);
+  font-weight: 700;
+}
+
+.editorial-notes__more {
+  width: 100%;
+}
+
+@media (forced-colors: active) {
+  .editorial-note.is-active {
+    border-inline-start-color: Highlight;
+  }
+
+  .editorial-notes__suggestion[aria-selected="true"] {
+    outline-color: Highlight;
+  }
+}

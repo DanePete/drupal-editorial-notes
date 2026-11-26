@@ -1,0 +1,17 @@
+{
+  "name": "editorial-notes",
+  "private": true,
+  "description": "Build tooling for the Editorial Notes CKEditor 5 plugin. The built file in js/build is committed.",
+  "license": "GPL-2.0-or-later",
+  "scripts": {
+    "build": "webpack --config ./webpack.config.js",
+    "build:dev": "webpack --config ./webpack.config.js --mode=development",
+    "watch": "webpack --config ./webpack.config.js --watch"
+  },
+  "devDependencies": {
+    "ckeditor5": "~47.6.2",
+    "terser-webpack-plugin": "^5.3.10",
+    "webpack": "^5.97.1",
+    "webpack-cli": "^6.0.1"
+  }
+}

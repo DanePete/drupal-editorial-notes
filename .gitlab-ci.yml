@@ -1,0 +1,36 @@
+################
+# GitLabCI template for Drupal projects.
+#
+# The full documentation is on https://project.pages.drupalcode.org/gitlab_templates/
+################
+
+include:
+  - project: $_GITLAB_TEMPLATES_REPO
+    ref: $_GITLAB_TEMPLATES_REF
+    file:
+      - '/includes/include.drupalci.main.yml'
+      - '/includes/include.drupalci.variables.yml'
+      - '/includes/include.drupalci.workflows.yml'
+
+variables:
+  OPT_IN_TEST_NEXT_MAJOR: '1'
+  OPT_IN_TEST_PREVIOUS_MINOR: '1'
+  OPT_IN_TEST_MAX_PHP: '1'
+
+################
+# The default PHPUnit job runs on MySQL/MariaDB. Notes are stored through the
+# entity and database APIs only, so run the same suites on PostgreSQL and
+# SQLite too. The variables come from gitlab_templates'
+# include.drupalci.hidden-variables.yml.
+################
+phpunit (postgresql):
+  extends: phpunit
+  variables:
+    _TARGET_DB_TYPE: $POSTGRESQL
+    _TARGET_DB_VERSION: $CORE_PGSQL_MAX
+
+phpunit (sqlite):
+  extends: phpunit
+  variables:
+    _TARGET_DB_TYPE: $SQLITE
+    _TARGET_DB_VERSION: $CORE_SQLITE_MAX

@@ -1,0 +1,500 @@
+langcode: en
+status: true
+dependencies:
+  module:
+    - editorial_notes
+    - user
+id: editorial_notes
+label: 'Editorial notes'
+module: views
+description: 'Notes on all content, for people with the "View the notes overview" permission.'
+tag: ''
+base_table: editorial_note_thread
+base_field: id
+display:
+  default:
+    id: default
+    display_title: Default
+    display_plugin: default
+    position: 0
+    display_options:
+      title: Notes
+      fields:
+        quote:
+          id: quote
+          table: editorial_note_thread
+          field: quote
+          relationship: none
+          group_type: group
+          admin_label: ''
+          entity_type: editorial_note_thread
+          entity_field: quote
+          plugin_id: field
+          label: 'Quoted text'
+          exclude: false
+          alter:
+            alter_text: false
+            max_length: 120
+            word_boundary: true
+            ellipsis: true
+            trim: true
+            html: false
+          element_class: ''
+          element_default_classes: true
+          empty: ''
+          hide_empty: false
+          empty_zero: false
+          hide_alter_empty: true
+          type: basic_string
+          settings: {  }
+        host:
+          id: host
+          table: editorial_note_thread
+          field: host
+          relationship: none
+          group_type: group
+          admin_label: ''
+          plugin_id: editorial_notes_host
+          label: Content
+          exclude: false
+          element_class: ''
+          element_default_classes: true
+          empty: ''
+          hide_empty: false
+          empty_zero: false
+          hide_alter_empty: true
+        host_field:
+          id: host_field
+          table: editorial_note_thread
+          field: host_field
+          relationship: none
+          group_type: group
+          admin_label: ''
+          plugin_id: editorial_notes_field_label
+          label: Field
+          exclude: false
+          element_class: ''
+          element_default_classes: true
+          empty: ''
+          hide_empty: false
+          empty_zero: false
+          hide_alter_empty: true
+        name:
+          id: name
+          table: users_field_data
+          field: name
+          relationship: uid
+          group_type: group
+          admin_label: ''
+          entity_type: user
+          entity_field: name
+          plugin_id: field
+          label: 'Started by'
+          exclude: false
+          element_class: ''
+          element_default_classes: true
+          empty: ''
+          hide_empty: false
+          empty_zero: false
+          hide_alter_empty: true
+          type: user_name
+          settings:
+            link_to_entity: false
+        reply_count:
+          id: reply_count
+          table: editorial_note_thread
+          field: reply_count
+          relationship: none
+          group_type: group
+          admin_label: ''
+          plugin_id: editorial_notes_reply_count
+          label: Replies
+          exclude: false
+          element_class: ''
+          element_default_classes: true
+          empty: ''
+          hide_empty: false
+          empty_zero: false
+          hide_alter_empty: true
+        resolved:
+          id: resolved
+          table: editorial_note_thread
+          field: resolved
+          relationship: none
+          group_type: group
+          admin_label: ''
+          entity_type: editorial_note_thread
+          entity_field: resolved
+          plugin_id: field
+          label: Status
+          exclude: false
+          element_class: ''
+          element_default_classes: true
+          empty: ''
+          hide_empty: false
+          empty_zero: false
+          hide_alter_empty: true
+          type: boolean
+          settings:
+            format: custom
+            format_custom_false: Open
+            format_custom_true: Resolved
+        detached:
+          id: detached
+          table: editorial_note_thread
+          field: detached
+          relationship: none
+          group_type: group
+          admin_label: ''
+          entity_type: editorial_note_thread
+          entity_field: detached
+          plugin_id: field
+          label: 'Quoted text'
+          exclude: false
+          element_class: ''
+          element_default_classes: true
+          empty: ''
+          hide_empty: true
+          empty_zero: false
+          hide_alter_empty: true
+          type: boolean
+          settings:
+            format: custom
+            format_custom_false: ''
+            format_custom_true: 'Changed or removed'
+        changed:
+          id: changed
+          table: editorial_note_thread
+          field: changed
+          relationship: none
+          group_type: group
+          admin_label: ''
+          entity_type: editorial_note_thread
+          entity_field: changed
+          plugin_id: field
+          label: 'Last activity'
+          exclude: false
+          element_class: ''
+          element_default_classes: true
+          empty: ''
+          hide_empty: false
+          empty_zero: false
+          hide_alter_empty: true
+          type: timestamp
+          settings:
+            date_format: short
+            custom_date_format: ''
+            timezone: ''
+            tooltip:
+              date_format: long
+              custom_date_format: ''
+            time_diff:
+              enabled: true
+              future_format: '@interval hence'
+              past_format: '@interval ago'
+              granularity: 1
+              refresh: 60
+        delete_editorial_note_thread:
+          id: delete_editorial_note_thread
+          table: editorial_note_thread
+          field: delete_editorial_note_thread
+          relationship: none
+          group_type: group
+          admin_label: ''
+          entity_type: editorial_note_thread
+          plugin_id: entity_link_delete
+          label: Operations
+          exclude: false
+          element_class: ''
+          element_default_classes: true
+          empty: ''
+          hide_empty: false
+          empty_zero: false
+          hide_alter_empty: true
+          text: Delete
+          output_url_as_text: false
+          absolute: false
+      pager:
+        type: full
+        options:
+          pagination_heading_level: h2
+          items_per_page: 50
+          tags:
+            next: 'Next ›'
+            previous: '‹ Previous'
+            first: '« First'
+            last: 'Last »'
+      exposed_form:
+        type: basic
+        options:
+          submit_button: Filter
+          reset_button: true
+          reset_button_label: Reset
+          exposed_sorts_label: 'Sort by'
+          expose_sort_order: true
+          sort_asc_label: Asc
+          sort_desc_label: Desc
+      access:
+        type: perm
+        options:
+          perm: 'view editorial notes overview'
+      cache:
+        type: tag
+      empty:
+        area_text_custom:
+          id: area_text_custom
+          table: views
+          field: area_text_custom
+          plugin_id: text_custom
+          empty: true
+          content: 'No notes match.'
+      sorts:
+        changed:
+          id: changed
+          table: editorial_note_thread
+          field: changed
+          relationship: none
+          group_type: group
+          admin_label: ''
+          entity_type: editorial_note_thread
+          entity_field: changed
+          plugin_id: date
+          order: DESC
+          expose:
+            label: ''
+            field_identifier: ''
+          exposed: false
+          granularity: second
+      arguments: {  }
+      filters:
+        resolved:
+          id: resolved
+          table: editorial_note_thread
+          field: resolved
+          relationship: none
+          group_type: group
+          admin_label: ''
+          entity_type: editorial_note_thread
+          entity_field: resolved
+          plugin_id: boolean
+          operator: '='
+          value: '0'
+          group: 1
+          exposed: true
+          expose:
+            operator_id: ''
+            label: Status
+            description: ''
+            use_operator: false
+            operator: resolved_op
+            operator_limit_selection: false
+            operator_list: {  }
+            identifier: status
+            required: false
+            remember: false
+            multiple: false
+            remember_roles:
+              authenticated: authenticated
+          is_grouped: true
+          group_info:
+            label: Status
+            description: ''
+            identifier: status
+            optional: true
+            widget: select
+            multiple: false
+            remember: false
+            default_group: '1'
+            default_group_multiple: {  }
+            group_items:
+              1:
+                title: Open
+                operator: '='
+                value: '0'
+              2:
+                title: Resolved
+                operator: '='
+                value: '1'
+        quote:
+          id: quote
+          table: editorial_note_thread
+          field: quote
+          relationship: none
+          group_type: group
+          admin_label: ''
+          entity_type: editorial_note_thread
+          entity_field: quote
+          plugin_id: string
+          operator: contains
+          value: ''
+          group: 1
+          exposed: true
+          expose:
+            operator_id: quote_op
+            label: 'Quoted text contains'
+            description: ''
+            use_operator: false
+            operator: quote_op
+            operator_limit_selection: false
+            operator_list: {  }
+            identifier: quote
+            required: false
+            remember: false
+            multiple: false
+            remember_roles:
+              authenticated: authenticated
+            placeholder: ''
+          is_grouped: false
+          group_info:
+            label: ''
+            description: ''
+            identifier: ''
+            optional: true
+            widget: select
+            multiple: false
+            remember: false
+            default_group: All
+            default_group_multiple: {  }
+            group_items: {  }
+      style:
+        type: table
+        options:
+          grouping: {  }
+          row_class: ''
+          default_row_class: true
+          columns:
+            quote: quote
+            detached: quote
+            host: host
+            host_field: host_field
+            name: name
+            reply_count: reply_count
+            resolved: resolved
+            changed: changed
+            delete_editorial_note_thread: delete_editorial_note_thread
+          default: changed
+          info:
+            quote:
+              sortable: false
+              default_sort_order: asc
+              align: ''
+              separator: ' '
+              empty_column: false
+              responsive: ''
+            detached:
+              sortable: false
+              default_sort_order: asc
+              align: ''
+              separator: ''
+              empty_column: false
+              responsive: ''
+            host:
+              sortable: false
+              default_sort_order: asc
+              align: ''
+              separator: ''
+              empty_column: false
+              responsive: ''
+            host_field:
+              sortable: false
+              default_sort_order: asc
+              align: ''
+              separator: ''
+              empty_column: false
+              responsive: priority-low
+            name:
+              sortable: false
+              default_sort_order: asc
+              align: ''
+              separator: ''
+              empty_column: false
+              responsive: priority-low
+            reply_count:
+              sortable: false
+              default_sort_order: asc
+              align: ''
+              separator: ''
+              empty_column: false
+              responsive: priority-low
+            resolved:
+              sortable: false
+              default_sort_order: asc
+              align: ''
+              separator: ''
+              empty_column: false
+              responsive: ''
+            changed:
+              sortable: true
+              default_sort_order: desc
+              align: ''
+              separator: ''
+              empty_column: false
+              responsive: ''
+            delete_editorial_note_thread:
+              sortable: false
+              default_sort_order: asc
+              align: ''
+              separator: ''
+              empty_column: false
+              responsive: ''
+          override: true
+          sticky: true
+          summary: ''
+          empty_table: true
+          caption: ''
+          description: ''
+          class: ''
+      row:
+        type: fields
+      query:
+        type: views_query
+        options:
+          query_comment: ''
+          disable_sql_rewrite: false
+          distinct: false
+          replica: false
+          query_tags: {  }
+      relationships:
+        uid:
+          id: uid
+          table: editorial_note_thread
+          field: uid
+          relationship: none
+          group_type: group
+          admin_label: 'Started by'
+          plugin_id: standard
+          required: false
+      show_admin_links: false
+      display_extenders: {  }
+    cache_metadata:
+      max-age: -1
+      contexts:
+        - 'languages:language_interface'
+        - url
+        - url.query_args
+        - user.permissions
+      tags: {  }
+  page_1:
+    id: page_1
+    display_title: Page
+    display_plugin: page
+    position: 1
+    display_options:
+      display_extenders: {  }
+      path: admin/content/editorial-notes
+      menu:
+        type: tab
+        title: Notes
+        description: 'Editorial notes on all content'
+        weight: 5
+        menu_name: admin
+        parent: ''
+        context: '0'
+    cache_metadata:
+      max-age: -1
+      contexts:
+        - 'languages:language_interface'
+        - url
+        - url.query_args
+        - user.permissions
+      tags: {  }

@@ -1,0 +1,12 @@
+reactions:
+  - thumbs_up
+  - check
+  - eyes
+  - heart
+  - celebrate
+notify_mentions: true
+notify_participants: true
+notify_owner: false
+block_publishing: false
+max_length: 5000
+purge_resolved_after: 0

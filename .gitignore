@@ -1,0 +1,3 @@
+# Build tooling is installed locally; the built plugin in js/build is
+# committed, as drupal.org requires.
+node_modules/

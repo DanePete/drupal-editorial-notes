@@ -1,0 +1,24 @@
+parameters:
+  level: 8
+  fileExtensions:
+    - php
+    - module
+    - inc
+    - install
+    - theme
+    - profile
+  excludePaths:
+    analyseAndScan:
+      - node_modules (?)
+  reportUnmatchedIgnoredErrors: true
+  # Mail, state and event logs change between calls in tests; do not let
+  # an assertion on one call's result narrow the next call's.
+  rememberPossiblyImpureFunctionValues: false
+  ignoreErrors:
+    # new static() is a best practice in Drupal.
+    - identifier: new.static
+    # Coding standards forbid documenting a hook implementation's return
+    # value, so its array shape cannot be given.
+    -
+      identifier: missingType.iterableValue
+      path: editorial_notes.install

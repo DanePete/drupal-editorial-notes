@@ -1,0 +1,53 @@
+<?php
+
+/**
+ * @file
+ * Install, update and uninstall functions for the Editorial Notes module.
+ *
+ * Kept procedural because core does not accept hook_schema() on a hook class.
+ */
+
+declare(strict_types=1);
+
+/**
+ * Implements hook_schema().
+ */
+function editorial_notes_schema(): array {
+  // Reactions are tiny, many and toggled often. A table keyed on all three
+  // columns makes a double-click or two tabs idempotent without a read first,
+  // which an entity per reaction could not.
+  $schema['editorial_notes_reaction'] = [
+    'description' => 'Reactions people have added to editorial note messages.',
+    'fields' => [
+      'message_id' => [
+        'description' => 'The editorial_note_message ID.',
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+      ],
+      'uid' => [
+        'description' => 'The user who reacted.',
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+      ],
+      'reaction' => [
+        'description' => 'The reaction key, such as thumbs_up.',
+        'type' => 'varchar_ascii',
+        'length' => 32,
+        'not null' => TRUE,
+      ],
+      'created' => [
+        'description' => 'When the reaction was added.',
+        'type' => 'int',
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+    ],
+    'primary key' => ['message_id', 'uid', 'reaction'],
+    'indexes' => [
+      'uid' => ['uid'],
+    ],
+  ];
+  return $schema;
+}

@@ -1,0 +1,354 @@
+# Editorial Notes
+
+Editorial Notes lets editors attach comment threads, called notes, to passages
+of text while they edit, the way comments work in a shared document. A note is
+anchored to the selected text inside CKEditor 5 and moves with it as the text
+around it changes. People reply, mention colleagues, react, and resolve notes
+when they are dealt with. Optionally, open notes stop content from being
+published.
+
+CKEditor 5's own comments are part of a paid plan. This module builds the
+same idea on CKEditor 5's open-source markers API and is free.
+
+What sets it apart:
+
+- **Notes sit on text, not on fields.** Select a phrase, press Ctrl+Alt+M
+  (Cmd+Option+M on a Mac), write. The note is highlighted on that phrase and
+  stays on it while people type, paste, undo, or switch to source editing.
+- **The content stays clean.** Notes are never written into the field's HTML.
+  The saved HTML is exactly what the editor would save without the module, so
+  nothing has to be stripped on output, no text format needs extra tags, and
+  uninstalling leaves the content untouched.
+- **Notes survive saves and outside edits.** When the content is saved, each
+  note's passage is stored as a quote with its surrounding text. The next time
+  the editor opens, the quote is found again, even if text around it changed.
+  If the passage itself was deleted, the note says so and can be attached to
+  new text.
+- **Keyboard and screen reader friendly.** The Notes panel is operable from
+  the keyboard, announces changes, and moves focus predictably between the
+  editor and the panel.
+
+For a full description, visit the
+[project page](https://www.drupal.org/project/editorial_notes).
+
+Report bugs and suggest features in the
+[issue queue](https://www.drupal.org/project/issues/editorial_notes).
+
+
+## Table of contents
+
+- Requirements
+- Installation
+- Configuration
+- Usage
+- Architecture
+- API
+- Troubleshooting
+- FAQ
+- Maintainers
+
+
+## Requirements
+
+- Drupal 11.3 or later, or Drupal 12.
+- PHP 8.3 or later.
+- The core CKEditor 5, Editor, Filter, Text and User modules.
+
+Optional:
+
+- Views (core) adds the notes overview at Content » Notes.
+- Content Moderation (core) lets the publishing gate act on moderation
+  states. Without it, the gate acts on the Published checkbox.
+- Drush 13 provides `editorial-notes:list` and `editorial-notes:purge-resolved`.
+
+
+## Installation
+
+Install as you would normally install a contributed Drupal module. For further
+information, see
+[Installing Drupal Modules](https://www.drupal.org/docs/extending-drupal/installing-drupal-modules).
+
+The module ships its CKEditor 5 plugin already built, in `js/build`. You only
+need Node.js if you change the plugin's source; see "Building the plugin"
+below.
+
+
+## Configuration
+
+1. Go to Administration » Configuration » Content authoring » Text formats
+   and editors, edit a format that uses CKEditor 5 (for example Basic HTML),
+   and drag the **Add note** button into the toolbar. The button adds no HTML
+   tags, so the format's allowed tags do not change.
+2. Grant permissions at Administration » People » Permissions:
+   - **Use editorial notes**: see, add, reply to, react to, resolve and
+     reopen notes. People only ever see notes on content they can edit.
+   - **View the notes overview**: the list of notes on all content at
+     Content » Notes. It shows quoted text from content the person may not be
+     able to edit, so it is marked as restricted.
+   - **Publish with open notes**: publish even when the publishing gate is on.
+   - **Administer editorial notes**: change the settings, and delete any note.
+3. Optionally, change the settings at Administration » Configuration »
+   Content authoring » Editorial notes (`/admin/config/content/editorial-notes`):
+   - which reactions people can add, or none;
+   - who is emailed: mentioned people (on by default), everyone taking part in
+     a note when someone replies (on by default), and the content owner when a
+     note is added (off by default);
+   - whether open notes block publishing (off by default);
+   - the longest note, and how long resolved notes are kept.
+
+The status report (Administration » Reports » Status report) says whether any
+text format has the Add note button.
+
+
+## Usage
+
+### Adding a note
+
+Open saved content for editing, select text in a CKEditor 5 field and press
+**Add note** in the toolbar, or Ctrl+Alt+M (Cmd+Option+M). The Notes panel
+opens a box for the note; the selected text gets a dashed highlight until the
+note is posted. Press **Post note** or Ctrl+Enter (Cmd+Enter).
+
+Notes can be added once content has been saved for the first time; on the
+add form, the panel says so.
+
+### Mentions
+
+Type `@` and part of a username in a note or reply. A list of people who can
+edit the content appears; pick one with the arrow keys and Enter, or the
+mouse. Mentioned people are emailed a link that opens the content with the
+note selected. Anyone mentioned in a note is also emailed about later replies.
+
+### The Notes panel
+
+On node forms in Claro and Gin, the panel sits in the form's sidebar and stays
+in view as you scroll. On other forms it follows the fields.
+
+- **Open** and **Resolved** switch between the open notes, in the order they
+  appear in the text, and the resolved ones, most recent first.
+- Choosing a note's quoted text moves the cursor to that text in the editor.
+- With the cursor inside noted text, Ctrl+Alt+M moves to its note, and the
+  note's text is read out by screen readers after a short pause.
+- Escape in the panel returns to the editor.
+- **Reply**, **Resolve**, **Reopen**, reactions, and **Edit** or **Delete**
+  on your own messages work without leaving the form, and without saving it.
+  Replying to a resolved note reopens it.
+- A note whose text has been deleted shows that the text was changed or
+  removed, and offers **Attach to selected text**: select new text in the
+  editor and press it.
+
+### The overview
+
+With Views installed, Content » Notes (`/admin/content/editorial-notes`)
+lists notes on all content: the quoted text, the content, the field, who
+started the note, how many replies it has and when it last changed. It shows
+open notes by default and can be filtered by status and quoted text. The view
+is `editorial_notes` and can be changed like any other.
+
+### The publishing gate
+
+With **Block publishing while notes are open** on, content cannot go from
+unpublished to published while it has open notes. With Content Moderation,
+this applies to moving into a published state, including publishing a draft
+on top of a published revision. Without it, it applies to ticking Published.
+
+Saving content that is already published is never blocked, so live content
+can always be fixed. The gate applies to every validated save: forms, REST and
+JSON:API.
+
+
+## Architecture
+
+### Where a note lives
+
+A note is two content entities and a small table:
+
+- `editorial_note_thread`: the note itself. It records the content it is on
+  (entity type, ID and translation), the field and field item, the revision
+  the anchor was last saved against, the anchor, and whether the note is
+  resolved and by whom.
+- `editorial_note_message`: each message, the first one being the note's own
+  text. Messages are plain text; they are never run through a text format and
+  are always printed escaped.
+- `editorial_notes_reaction`: who reacted to which message, and how.
+
+Both entity types are internal: they are not exposed through REST or JSON:API.
+Every change goes through `NoteManager`, so limits, mention checks, events and
+email apply the same way everywhere.
+
+### Anchoring
+
+While the editor is open, each open note is a CKEditor 5 model marker in the
+`editorialNote` group, named after the note's UUID. Markers are managed by
+operations, so undo and redo put them back with the text, and they do not
+affect the data: `editor.getData()`, and so the saved HTML, never contains
+them. Only the editing view highlights them.
+
+Markers do not survive a save, so the module stores each note's passage
+outside the HTML, as a W3C Web Annotation TextQuoteSelector (the exact text,
+plus up to 32 characters before and after) and a TextPositionSelector (its
+offsets). Offsets count UTF-16 code units in a plain-text projection of the
+editor's model: text as is, one line break between blocks, and an object
+replacement character for each inline object.
+
+When an edit form opens, the plugin builds that projection and looks for each
+open note's quote. Every occurrence is a candidate, scored one point per
+matching character of context on either side, less its distance from the
+stored offset as a fraction of the text length. Context always decides; the
+offset only breaks ties. When the quote is not found in the note's field item,
+the other items of the same field are tried, since multiple-value items can be
+reordered. A note whose quote is nowhere to be found is shown as detached.
+
+When the form is submitted, the editor reports where every open note's marker
+now is, in a hidden field. After the content is saved, those anchors replace
+the stored ones and are tied to the new revision. A note whose marker
+collapsed because its text was deleted is marked detached and keeps its last
+anchor, the best chance of finding the passage if it comes back.
+
+Leaving source editing mode replaces the editor's content, which leaves every
+marker collapsed at the start. The plugin records each note's anchor just
+before and looks the passage up again just after.
+
+### Translations
+
+A note on a translatable field belongs to the translation it was written on.
+A note on a field that is not translatable is shared, stored with the language
+code `zxx`, and shows on every translation's form. Deleting a translation
+deletes its own notes.
+
+### The panel and its endpoints
+
+The panel is plain JavaScript (`js/editorial-notes.*.js`). It talks to JSON
+endpoints under `/editorial-notes/`, which check access on every request:
+notes are visible only to people with a notes permission who can edit the
+content. Writes need the `X-CSRF-Token` header from `/session/token`. Responses
+are private and never stored.
+
+### Performance
+
+The edit form loads every open note on the content in one request. Nothing is
+queried per note: the request uses a fixed number of queries, plus three more
+for each further 500 messages, because messages, their mentions and reactions
+are loaded in chunks of 500 to bound memory. On a test site with 200 open
+notes of three messages each on a 20,000-word article, loading and preparing
+the notes took 0.47 seconds of server time (11 queries for 10 notes, 14 for
+200), and in the browser the editor placed all 200 notes in about 0.1 seconds
+and listed them in about 0.1 seconds. The build report has the details. A
+piece of content holds at most 1,000 notes and a note at most 500 messages, so
+no load is unbounded.
+
+### Compatibility
+
+- Databases: everything goes through the entity and database APIs, with no
+  engine-specific SQL. The tests run on SQLite and MariaDB locally, and on
+  MySQL/MariaDB, PostgreSQL and SQLite on drupal.org.
+- Hosting: the module writes no files and needs no environment variable,
+  service or CDN, so it runs on read-only file systems and any host.
+- Themes: the panel uses the theme's own buttons and colors. In Claro and Gin
+  it sits in the form's sidebar; in themes that keep that area as vertical
+  tabs, such as Olivero and Stark, it follows the fields.
+- Languages: every string is translatable; notes work on right-to-left text,
+  and the panel follows the page's direction.
+
+### Building the plugin
+
+The CKEditor 5 plugin's source is in `js/ckeditor5_plugins/editorialNotes`.
+It is built against Drupal core's CKEditor 5 DLL, as core's own plugins are,
+so nothing of CKEditor itself is bundled:
+
+```
+npm install
+npm run build
+```
+
+Or, without installing anything, with core's own build tools:
+
+```
+NODE_PATH=web/core/node_modules web/core/node_modules/.bin/webpack \
+  --config web/modules/contrib/editorial_notes/webpack.config.js
+```
+
+
+## API
+
+### Events
+
+`Drupal\editorial_notes\Event\EditorialNotesEvents` lists the events. Each
+fires after the change is saved:
+
+- `THREAD_CREATE`, `THREAD_RESOLVE`, `THREAD_REOPEN`, `THREAD_DELETE`:
+  a `NoteThreadEvent` with the note and the account.
+- `MESSAGE_CREATE`: a `NoteMessageEvent` with the message, the note, the
+  account, the people mentioned (already checked to be able to see the note),
+  and whether this is the note's first message.
+
+Subscribe to them to send notes to chat or a task tracker, or to keep an
+audit trail. See `editorial_notes.api.php` for an example.
+
+### Services
+
+- `editorial_notes.manager` (`NoteManager`): create, reply, edit, resolve,
+  move and delete notes; load notes for content.
+- `editorial_notes.hosts` (`NoteHosts`): which content and fields can carry
+  notes, and who may use notes on a piece of content.
+- `editorial_notes.mentions` (`MentionFinder`): suggest and check mentions.
+
+### Entity hooks
+
+The usual entity hooks fire for `editorial_note_thread` and
+`editorial_note_message`, for example
+`hook_editorial_note_thread_insert()`.
+
+
+## Troubleshooting
+
+- **The Add note button does not appear.** Check that the text format uses
+  CKEditor 5 and has the button in its toolbar, that you have the "Use
+  editorial notes" permission, and that you are editing saved content. The
+  button is hidden on forms where notes cannot be stored, such as a comment
+  form.
+- **The panel says "Loading notes…" and nothing happens.** Look for errors in
+  the browser console and the site log. A 403 response means the session ended
+  or access changed; reload the page.
+- **A note shows as "changed or removed".** Its quoted text could not be
+  found, usually because it was deleted or rewritten. Select new text and
+  press "Attach to selected text", or resolve the note.
+- **Mentioned people are not emailed.** They must be active, have the "Use
+  editorial notes" permission and be able to edit the content. One person's
+  notes send at most 100 emails an hour; beyond that, emails are held back
+  and a warning is logged.
+- **Content with open notes was published.** The gate is off by default, and
+  people with "Publish with open notes" are not blocked. Saves that skip
+  validation, such as a bare `$node->save()` in code, are not gated.
+
+
+## FAQ
+
+**Q: Does this add markup to my content?**
+
+A: No. Notes are stored separately and the saved HTML is unchanged.
+
+**Q: What happens to notes when I uninstall the module?**
+
+A: They are deleted with the module's tables, and the Add note button is
+removed from every toolbar. The content is untouched.
+
+**Q: Can I add notes to fields inside Paragraphs?**
+
+A: Not yet. Notes work on formatted text fields of the entity the form edits:
+nodes, blocks, taxonomy terms, media and other content entities with integer
+IDs.
+
+**Q: Is there suggestion mode, or track changes?**
+
+A: No. See the issue queue for plans.
+
+**Q: Who can see a note?**
+
+A: People with "Use editorial notes" who can edit the content, and people with
+"View the notes overview" in the overview. Nobody else.
+
+
+## Maintainers
+
+- Dane Petersen - [deadnorth](https://www.drupal.org/u/deadnorth)

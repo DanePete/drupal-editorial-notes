@@ -1,0 +1,5 @@
+editorial_notes.settings:
+  title: 'Editorial notes'
+  description: 'Reactions, email, the publishing gate and clean-up for notes in CKEditor 5.'
+  route_name: editorial_notes.settings
+  parent: system.admin_config_content

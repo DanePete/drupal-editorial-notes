@@ -1,0 +1,42 @@
+editorial_notes.settings:
+  type: config_object
+  label: 'Editorial notes settings'
+  constraints:
+    FullyValidatable: ~
+  mapping:
+    reactions:
+      type: sequence
+      label: 'Reactions offered on notes'
+      sequence:
+        type: string
+        label: 'Reaction'
+        constraints:
+          # @see \Drupal\editorial_notes\ReactionCatalogue::KEYS
+          Choice:
+            choices: [thumbs_up, check, eyes, heart, celebrate, thinking, smile]
+    notify_mentions:
+      type: boolean
+      label: 'Email people who are mentioned'
+    notify_participants:
+      type: boolean
+      label: 'Email earlier participants about replies'
+    notify_owner:
+      type: boolean
+      label: 'Email the content owner about new notes'
+    block_publishing:
+      type: boolean
+      label: 'Block publishing while notes are open'
+    max_length:
+      type: integer
+      label: 'Maximum length of one note, in characters'
+      constraints:
+        Range:
+          min: 100
+          max: 20000
+    purge_resolved_after:
+      type: integer
+      label: 'Delete resolved notes after this many days (0 keeps them)'
+      constraints:
+        Range:
+          min: 0
+          max: 3650

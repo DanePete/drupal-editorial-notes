@@ -1,0 +1,48 @@
+/**
+ * @file
+ * Highlights of noted text inside CKEditor 5.
+ *
+ * These classes exist only in the editing view; the saved HTML never carries
+ * them. Each state has a cue besides color: a solid underline for a note, a
+ * thicker one with an outline for the note being looked at, and a dashed one
+ * for text a note is being written for.
+ */
+
+.ck-content .editorial-note-highlight {
+  border-block-end: 2px solid #8a6500;
+  background-color: rgb(255, 214, 92, 0.45);
+}
+
+.ck-content .editorial-note-highlight--active {
+  border-block-end-width: 3px;
+  border-block-end-color: #5c4300;
+  outline: 1px solid #5c4300;
+  background-color: rgb(255, 193, 7, 0.7);
+}
+
+.ck-content .editorial-note-highlight--pending {
+  border-block-end: 2px dashed #0036b1;
+  background-color: rgb(0, 82, 204, 0.16);
+}
+
+/* Images, media and other widgets inside a noted passage. */
+.ck-content .ck-widget.editorial-note-highlight {
+  outline: 3px solid #8a6500;
+  outline-offset: 2px;
+}
+
+.ck-content .ck-widget.editorial-note-highlight--active {
+  outline-width: 4px;
+  outline-color: #5c4300;
+}
+
+@media (forced-colors: active) {
+  .ck-content .editorial-note-highlight,
+  .ck-content .editorial-note-highlight--pending {
+    border-block-end-color: Highlight;
+  }
+
+  .ck-content .editorial-note-highlight--active {
+    outline: 2px solid Highlight;
+  }
+}

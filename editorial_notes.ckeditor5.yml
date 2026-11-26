@@ -1,0 +1,16 @@
+# The Add note button. It generates no HTML at all ("elements: false"): notes
+# are kept as CKEditor 5 markers while the editor is open and stored outside
+# the field, so the button works with any text format and its filters, and
+# the saved HTML never changes because of a note.
+editorial_notes_notes:
+  ckeditor5:
+    plugins:
+      - editorialNotes.EditorialNotes
+  drupal:
+    label: Editorial notes
+    library: editorial_notes/ckeditor5
+    admin_library: editorial_notes/ckeditor5.admin
+    toolbar_items:
+      editorialNote:
+        label: Add note
+    elements: false
