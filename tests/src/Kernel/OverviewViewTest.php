@@ -137,6 +137,48 @@ class OverviewViewTest extends EditorialNotesKernelTestBase {
   }
 
   /**
+   * The pager counts only the notes the viewer may see.
+   */
+  public function testPagerCountsVisibleNotesOnly(): void {
+    $this->addTextField();
+    $node = $this->createArticle('<p>One two three four five six.</p>', [
+      'field_legal' => ['value' => '<p>Alpha beta gamma delta epsilon.</p>', 'format' => 'notes_html'],
+    ]);
+    foreach (['One', 'two', 'three'] as $word) {
+      $this->startNote($node, $word, $this->editor);
+    }
+    foreach (['Alpha', 'beta', 'gamma', 'delta', 'epsilon'] as $word) {
+      $this->startNoteOn($node, 'field_legal', $word, $this->editor);
+    }
+    $overseer = $this->createUser(['view editorial notes overview', 'access content', 'edit any article content'], 'overseer');
+    $this->container->get('state')->set(TestHooks::FIELD_ACCESS, ['field_legal' => ['view' => [(int) $overseer->id()]]]);
+    $this->actAs($overseer);
+
+    $pages = [];
+    foreach ([0, 1] as $page) {
+      $view = Views::getView('editorial_notes');
+      $this->assertNotNull($view);
+      $view->setDisplay('page_1');
+      $view->setItemsPerPage(2);
+      $view->setCurrentPage($page);
+      $view->execute();
+      $pages[$page] = count($view->result);
+      $this->assertSame(3, (int) $view->total_rows, 'The total counts visible notes only.');
+      $view->destroy();
+    }
+    $this->assertSame([0 => 2, 1 => 1], $pages, 'A full first page and the rest on the second: no gap where hidden notes were.');
+
+    // An administrator of notes counts all eight.
+    $this->actAs($this->createUser(['view editorial notes overview', 'administer editorial notes'], 'notes_admin'));
+    $view = Views::getView('editorial_notes');
+    $this->assertNotNull($view);
+    $view->setDisplay('page_1');
+    $view->setItemsPerPage(2);
+    $view->execute();
+    $this->assertSame(8, (int) $view->total_rows);
+  }
+
+  /**
    * Renders the overview page display as the current user.
    */
   protected function renderOverview(): string {

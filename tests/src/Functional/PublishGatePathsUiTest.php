@@ -82,6 +82,8 @@ class PublishGatePathsUiTest extends BrowserTestBase {
       'use editorial transition publish',
       'view latest version',
       'view any unpublished content',
+      'view all revisions',
+      'revert all revisions',
     ]);
     $this->drupalLogin($this->editor);
   }
@@ -94,6 +96,8 @@ class PublishGatePathsUiTest extends BrowserTestBase {
     $thread = $this->startNote($node, 'brown fox', $this->editor);
     $this->drupalGet($node->toUrl());
     $this->submitForm(['new_state' => 'published'], 'Apply');
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSession()->pageTextNotContains('EntityStorageException');
     $this->assertSession()->pageTextContains('This content has open notes (1). Resolve them before publishing.');
     $this->assertSession()->pageTextNotContains('The moderation state has been updated.');
     $this->assertSame('draft', $this->reload($node)->get('moderation_state')->value);
@@ -123,6 +127,34 @@ class PublishGatePathsUiTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('Northwind noted page was not published. This content has open notes (1). Resolve them before publishing.');
     $this->assertFalse($this->reload($noted)->isPublished());
     $this->assertTrue($this->reload($clean)->isPublished(), 'Content without open notes is published as usual.');
+  }
+
+  /**
+   * Refuses "Revert" on the Revisions tab while it would go live.
+   */
+  public function testRevertForm(): void {
+    $page = $this->createPage('Northwind reverted page');
+    $page->setPublished()->save();
+    $published_revision = (int) $page->getRevisionId();
+    $page->setNewRevision();
+    $page->setUnpublished()->save();
+    $thread = $this->startNote($page, 'text', $this->editor);
+
+    $this->drupalGet('node/' . $page->id() . '/revisions/' . $published_revision . '/revert');
+    $this->submitForm([], 'Revert');
+    // A form error on the form, not a failed save.
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSession()->elementTextContains('css', '[role="alert"], .messages--error', 'This content has open notes (1). Resolve them before publishing.');
+    $this->assertSession()->buttonExists('Revert');
+    $this->assertSession()->pageTextNotContains('EntityStorageException');
+    $this->assertSession()->pageTextNotContains('has been reverted');
+    $this->assertFalse($this->reload($page)->isPublished());
+
+    $this->container->get('editorial_notes.manager')->setResolved($thread, TRUE, $this->editor);
+    $this->drupalGet('node/' . $page->id() . '/revisions/' . $published_revision . '/revert');
+    $this->submitForm([], 'Revert');
+    $this->assertSession()->pageTextContains('has been reverted');
+    $this->assertTrue($this->reload($page)->isPublished());
   }
 
   /**

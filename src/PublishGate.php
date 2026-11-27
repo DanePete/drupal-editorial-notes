@@ -11,22 +11,33 @@ use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityPublishedInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
-use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 
 /**
  * Decides whether open notes stop content going live.
  *
- * "Going live" is the move from an unpublished state to a published one:
- * into a published moderation state under a workflow, or ticking Published
- * without one. Saving content that is already published is never blocked, so
- * an urgent fix to live content does not wait on a review conversation.
+ * One rule, asked by every way content can go live:
+ * - The translation was live when the revision this save starts from is the
+ *   current default revision in storage and that translation of it is
+ *   published. A translation the stored default revision lacks was not
+ *   live, nor was anything saved from another revision: a forward draft, a
+ *   revision being reverted to, a revision being made the default.
+ * - It will be live when this save leaves it published as the default
+ *   revision: a published moderation state under a workflow, or the
+ *   Published flag on a default revision without one.
+ * - Going live is will-be-live after was-not-live. Saving the live revision
+ *   of live content is never blocked, so an urgent fix to live content does
+ *   not wait on a review conversation.
  *
- * Every way content goes live asks this service: the edit form and REST or
- * JSON:API through a validation constraint, Content Moderation's "Change to"
- * control, the Publish bulk action, Workspaces publishing, Scheduler, and,
- * for anything else that saves content, a check just before the save.
+ * Open notes are counted under the stored language as well as the new one,
+ * so changing the content's language in the same save changes nothing.
+ *
+ * The paths that ask: the edit form, REST and JSON:API through a validation
+ * constraint; Content Moderation's "Change to" control and the revision
+ * revert forms through validate handlers; the Publish bulk action,
+ * Scheduler and Workspaces publishing through checkPublish(); and, for
+ * anything else that saves content, a check just before the save.
  */
 class PublishGate {
 
@@ -84,19 +95,26 @@ class PublishGate {
    *   Why the save may not happen, or NULL when it may.
    */
   public function checkSave(ContentEntityInterface $entity, AccountInterface $account, ?string $field_name = NULL): ?TranslatableMarkup {
-    // Counting open notes is one indexed query; working out whether the save
-    // goes live may load the stored revision, so it comes second.
-    if (!$this->applies($entity) || $this->manager->countOpen($entity) === 0 || !$this->goesLive($entity, $field_name)) {
+    // The existence check is one indexed query, so content without open notes
+    // never loads its stored revision here.
+    if (!$this->applies($entity) || !$this->manager->hasOpenNotes($entity->getEntityTypeId(), (int) $entity->id()) || !$this->willBeLive($entity, $field_name)) {
       return NULL;
     }
-    return $this->reason($entity, $account);
+    $stored = $this->storedDefault($entity);
+    if ($this->wasLive($entity, $stored)) {
+      return NULL;
+    }
+    return $this->reason($entity, $account, $this->noteLangcodes($entity, $stored));
   }
 
   /**
-   * Checks publishing content that is stored unpublished, as an action does.
+   * Checks a path that publishes by its nature.
+   *
+   * An action, Scheduler, a workspace being published: the content will be
+   * live after it, so only whether it was live already decides.
    *
    * @param \Drupal\Core\Entity\ContentEntityInterface $entity
-   *   The content as stored.
+   *   The translation about to be published, as the path holds it.
    * @param \Drupal\Core\Session\AccountInterface $account
    *   Who is publishing it.
    *
@@ -104,10 +122,123 @@ class PublishGate {
    *   Why it may not be published, or NULL when it may.
    */
   public function checkPublish(ContentEntityInterface $entity, AccountInterface $account): ?TranslatableMarkup {
-    if (!$this->applies($entity) || !$entity instanceof EntityPublishedInterface || $entity->isPublished()) {
+    if (!$this->applies($entity) || !$this->manager->hasOpenNotes($entity->getEntityTypeId(), (int) $entity->id())) {
       return NULL;
     }
-    return $this->reason($entity, $account);
+    $stored = $this->storedDefault($entity);
+    if ($this->wasLive($entity, $stored)) {
+      return NULL;
+    }
+    return $this->reason($entity, $account, $this->noteLangcodes($entity, $stored));
+  }
+
+  /**
+   * Whether a save takes content live: see the class description.
+   *
+   * @param \Drupal\Core\Entity\ContentEntityInterface $entity
+   *   The translation being saved.
+   * @param string|null $field_name
+   *   Only answer for this field; see willBeLive().
+   */
+  public function goesLive(ContentEntityInterface $entity, ?string $field_name = NULL): bool {
+    return $this->willBeLive($entity, $field_name) && !$this->wasLive($entity, $this->storedDefault($entity));
+  }
+
+  /**
+   * Whether this save leaves the translation published as the default revision.
+   *
+   * @param \Drupal\Core\Entity\ContentEntityInterface $entity
+   *   The translation being saved.
+   * @param string|null $field_name
+   *   Only answer for this field: "moderation_state" for moderated content,
+   *   the published field otherwise. NULL for whichever applies.
+   */
+  public function willBeLive(ContentEntityInterface $entity, ?string $field_name = NULL): bool {
+    if ($this->moderationInformation?->isModeratedEntity($entity)) {
+      if (($field_name !== NULL && $field_name !== 'moderation_state') || !$entity->hasField('moderation_state') || $entity->get('moderation_state')->isEmpty()) {
+        return FALSE;
+      }
+      $type = $this->moderationInformation->getWorkflowForEntity($entity)?->getTypePlugin();
+      $state_id = (string) $entity->get('moderation_state')->value;
+      $state = $type && $type->hasState($state_id) ? $type->getState($state_id) : NULL;
+      // Content Moderation requires every published state to be a default
+      // revision state, so a published state always becomes the live one.
+      return $state instanceof ContentModerationState && $state->isPublishedState();
+    }
+    $published_key = (string) $entity->getEntityType()->getKey('published');
+    if (($field_name !== NULL && $field_name !== $published_key) || !$entity instanceof EntityPublishedInterface || !$entity->isPublished()) {
+      return FALSE;
+    }
+    return !$entity->getEntityType()->isRevisionable() || $entity->isDefaultRevision();
+  }
+
+  /**
+   * Whether the translation was live before this save.
+   *
+   * @param \Drupal\Core\Entity\ContentEntityInterface $entity
+   *   The translation being saved or published.
+   * @param \Drupal\Core\Entity\ContentEntityInterface|null $stored
+   *   The content's current default revision in storage, from
+   *   storedDefault().
+   */
+  public function wasLive(ContentEntityInterface $entity, ?ContentEntityInterface $stored): bool {
+    if ($stored === NULL) {
+      return FALSE;
+    }
+    // A save that starts from any other revision than the live one puts other
+    // text live: a forward draft, a reverted revision, a promoted one.
+    if ($entity->getEntityType()->isRevisionable()) {
+      $loaded = $entity->getLoadedRevisionId();
+      if (empty($loaded) || (int) $loaded !== (int) $stored->getRevisionId()) {
+        return FALSE;
+      }
+    }
+    $translation = $this->storedTranslation($entity, $stored);
+    return $translation instanceof EntityPublishedInterface && $translation->isPublished();
+  }
+
+  /**
+   * Loads the content's current default revision from storage.
+   */
+  public function storedDefault(ContentEntityInterface $entity): ?ContentEntityInterface {
+    $id = $entity->id();
+    if ($entity->isNew() || $id === NULL) {
+      return NULL;
+    }
+    $stored = $this->entityTypeManager->getStorage($entity->getEntityTypeId())->loadUnchanged($id);
+    return $stored instanceof ContentEntityInterface ? $stored : NULL;
+  }
+
+  /**
+   * Returns the stored counterpart of a translation, if it has one.
+   *
+   * The original is matched with the stored original whatever its language,
+   * so a save that changes the language compares like with like; any other
+   * translation is matched by language.
+   */
+  protected function storedTranslation(ContentEntityInterface $entity, ContentEntityInterface $stored): ?ContentEntityInterface {
+    if ($entity->isDefaultTranslation()) {
+      return $stored->getUntranslated();
+    }
+    $langcode = $entity->language()->getId();
+    return $stored->hasTranslation($langcode) ? $stored->getTranslation($langcode) : NULL;
+  }
+
+  /**
+   * Returns the language codes the translation's open notes may be under.
+   *
+   * The ones its form shows, plus the stored language of the original when
+   * this save changes it: the notes move to the new code only after the save.
+   *
+   * @return string[]
+   *   Language codes.
+   */
+  protected function noteLangcodes(ContentEntityInterface $entity, ?ContentEntityInterface $stored): array {
+    $langcodes = $this->hosts->visibleLangcodes($entity);
+    if ($stored !== NULL && $entity->isDefaultTranslation()) {
+      $langcodes[] = $stored->getUntranslated()->language()->getId();
+    }
+    return array_values(array_unique($langcodes));
   }
 
   /**
@@ -115,19 +246,27 @@ class PublishGate {
    *
    * This does not ask whether the content is going live; the callers know.
    *
+   * @param \Drupal\Core\Entity\ContentEntityInterface $entity
+   *   The translation.
+   * @param \Drupal\Core\Session\AccountInterface $account
+   *   Who is publishing it.
+   * @param string[]|null $langcodes
+   *   The language codes its notes may be under, or NULL for the ones its
+   *   form shows.
+   *
    * @return \Drupal\Core\StringTranslation\TranslatableMarkup|null
    *   The reason, or NULL when nothing stops it.
    */
-  public function reason(ContentEntityInterface $entity, AccountInterface $account): ?TranslatableMarkup {
+  public function reason(ContentEntityInterface $entity, AccountInterface $account, ?array $langcodes = NULL): ?TranslatableMarkup {
     if ($account->hasPermission(self::BYPASS_PERMISSION)) {
       return NULL;
     }
-    $total = $this->manager->countOpen($entity);
+    $total = $this->manager->countOpen($entity, $langcodes);
     if (!$total) {
       return NULL;
     }
     $can_see_notes = $this->hosts->access($entity, $account)->isAllowed();
-    $visible = $can_see_notes ? $this->manager->countThreads($entity, FALSE, $account) : 0;
+    $visible = $can_see_notes ? $this->manager->countThreads($entity, FALSE, $account, $langcodes) : 0;
     if ($this->scope() === self::SCOPE_NOTE_USERS) {
       // Someone who cannot see a note could neither read nor resolve it, so
       // here it does not hold them back.
@@ -136,7 +275,7 @@ class PublishGate {
     if ($visible === $total) {
       return new TranslatableMarkup('This content has open notes (@count). Resolve them before publishing.', ['@count' => $total]);
     }
-    $names = $this->names($this->manager->hiddenOpenNoteOwners($entity, $account, $can_see_notes));
+    $names = $this->names($this->manager->hiddenOpenNoteOwners($entity, $account, $can_see_notes, $langcodes));
     $args = ['@count' => $total, '@hidden' => $total - $visible];
     if ($names === NULL) {
       return $visible === 0
@@ -147,50 +286,6 @@ class PublishGate {
     return $visible === 0
       ? new TranslatableMarkup('This content has open notes (@count) that you cannot see. They must be resolved before it is published: ask @names, or someone allowed to publish with open notes.', $args)
       : new TranslatableMarkup('This content has open notes (@count), and you cannot see @hidden of them. Resolve the ones you can, and ask @names about the rest, or someone allowed to publish with open notes.', $args);
-  }
-
-  /**
-   * Whether a save takes content from unpublished to published.
-   *
-   * @param \Drupal\Core\Entity\ContentEntityInterface $entity
-   *   The translation being saved.
-   * @param string|null $field_name
-   *   Only answer for this field: "moderation_state" for moderated content,
-   *   the published field otherwise. NULL for whichever applies.
-   */
-  public function goesLive(ContentEntityInterface $entity, ?string $field_name = NULL): bool {
-    $moderated = $this->moderationInformation?->isModeratedEntity($entity) ?? FALSE;
-    if ($moderated) {
-      if (($field_name !== NULL && $field_name !== 'moderation_state') || !$entity->hasField('moderation_state') || $entity->get('moderation_state')->isEmpty()) {
-        return FALSE;
-      }
-      $type = $this->moderationInformation->getWorkflowForEntity($entity)?->getTypePlugin();
-      $state_id = (string) $entity->get('moderation_state')->value;
-      $state = $type && $type->hasState($state_id) ? $type->getState($state_id) : NULL;
-      if (!$state instanceof ContentModerationState || !$state->isPublishedState()) {
-        return FALSE;
-      }
-      return !$this->moderationInformation->getOriginalState($entity)->isPublishedState();
-    }
-    // Content without a workflow: the published field is the switch.
-    $published_key = (string) $entity->getEntityType()->getKey('published');
-    if (($field_name !== NULL && $field_name !== $published_key) || !$entity instanceof EntityPublishedInterface || !$entity->isPublished()) {
-      return FALSE;
-    }
-    // Compare with what is stored, as Content Moderation does: the revision
-    // the form loaded, which loadRevision() serves without disturbing the
-    // static cache of the entity being saved.
-    $storage = $this->entityTypeManager->getStorage($entity->getEntityTypeId());
-    $original = $entity->getLoadedRevisionId() && $storage instanceof RevisionableStorageInterface
-      ? $storage->loadRevision($entity->getLoadedRevisionId())
-      : $storage->loadUnchanged((int) $entity->id());
-    $langcode = $entity->language()->getId();
-    if (!$original instanceof ContentEntityInterface || !$original->hasTranslation($langcode)) {
-      // A translation published on its first save goes live.
-      return TRUE;
-    }
-    $original = $original->getTranslation($langcode);
-    return !($original instanceof EntityPublishedInterface && $original->isPublished());
   }
 
   /**

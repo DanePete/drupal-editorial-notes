@@ -171,23 +171,36 @@ administrators of notes only. Results vary by user and are not cached.
 
 ### The publishing gate
 
-With **Block publishing while notes are open** on, content cannot go from
-unpublished to published while it has open notes. With Content Moderation,
-this applies to moving into a published state, including publishing a draft
-on top of a published revision. Without it, it applies to ticking Published.
-Saving content that is already published is never blocked, so live content
-can always be fixed.
+With **Block publishing while notes are open** on, content with open notes
+cannot go live. Going live means a save leaves a translation published as the
+default revision when it was not live before. It was live only if the save
+starts from the current default revision and that revision is published in
+that translation. So all of these count as going live:
+
+- ticking Published, or moving into a published moderation state;
+- publishing a draft on top of a published revision (a forward draft);
+- **Revert** on the Revisions tab, for the whole content or one translation,
+  and making any older revision the default;
+- adding a translation that is published on its first save;
+- changing the content's language in the same save that publishes it; the
+  notes are counted under the old language and the new one.
+
+Saving the live revision of content that is already published is never
+blocked, so live content can always be fixed.
 
 It holds however the content is published:
 
 - the edit form, REST and JSON:API (which validate first, so the person gets
   the reason as a form error or a 422 response);
-- Content Moderation's **Change to** control on the content's page;
+- Content Moderation's **Change to** control on the content's page, and the
+  revision **Revert** forms;
 - the **Publish content** action on the content overview, which skips the
   content and says why;
 - scheduled publishing with Scheduler 2.x, which leaves the content
   unpublished and tries again on each cron run;
-- publishing a workspace, which stops and names the content;
+- publishing a workspace, which stops and names the content. A workspace's
+  revision is never the live one, so, like a forward draft, every published
+  item in it goes live when the workspace is published;
 - any other save, from code or Drush, which throws a
   `PublishingBlockedException` (wrapped in an `EntityStorageException`).
 
@@ -198,6 +211,10 @@ they know whom to ask. With **Only people who can see the notes**, a note
 holds back people who could read and resolve it, and others publish as usual,
 as do cron and Drush. Give publishers "Use editorial notes" to hold them to
 the notes either way.
+
+Notes stay with the content they were written on. Duplicating content (with
+modules such as Entity Clone, Quick Node Clone or Replicate) does not copy its
+notes, so a copy can be published at once, whatever notes the original has.
 
 **The escape hatches**, for a site administrator:
 

@@ -75,13 +75,17 @@ class NoteManager {
    *   TRUE or FALSE for resolved or open notes, NULL for both.
    * @param \Drupal\Core\Session\AccountInterface|null $account
    *   Only the notes on fields this account can see, or NULL for all.
+   * @param string[]|null $langcodes
+   *   The language codes to count notes under, or NULL for the ones the
+   *   translation's form shows. The publishing gate adds the stored code
+   *   when a save changes the content's language.
    */
-  public function threadQuery(ContentEntityInterface $host, ?bool $resolved, ?AccountInterface $account = NULL): QueryInterface {
+  public function threadQuery(ContentEntityInterface $host, ?bool $resolved, ?AccountInterface $account = NULL, ?array $langcodes = NULL): QueryInterface {
     $query = $this->threadStorage()->getQuery()
       ->accessCheck(FALSE)
       ->condition('entity_type', $host->getEntityTypeId())
       ->condition('entity_id', (int) $host->id())
-      ->condition('entity_langcode', $this->hosts->visibleLangcodes($host), 'IN');
+      ->condition('entity_langcode', $langcodes ?? $this->hosts->visibleLangcodes($host), 'IN');
     $fields = $this->hosts->noteFields($host, $account);
     if ($fields) {
       $query->condition('field_name', $fields, 'IN');
@@ -141,16 +145,39 @@ class NoteManager {
    *   TRUE or FALSE for resolved or open notes, NULL for both.
    * @param \Drupal\Core\Session\AccountInterface|null $account
    *   Only the notes on fields this account can see, or NULL for all.
+   * @param string[]|null $langcodes
+   *   The language codes to count under; see threadQuery().
    */
-  public function countThreads(ContentEntityInterface $host, ?bool $resolved, ?AccountInterface $account = NULL): int {
-    return (int) $this->threadQuery($host, $resolved, $account)->count()->execute();
+  public function countThreads(ContentEntityInterface $host, ?bool $resolved, ?AccountInterface $account = NULL, ?array $langcodes = NULL): int {
+    return (int) $this->threadQuery($host, $resolved, $account, $langcodes)->count()->execute();
   }
 
   /**
    * Counts the open notes on a translation, as the publishing gate does.
+   *
+   * @param \Drupal\Core\Entity\ContentEntityInterface $host
+   *   The translation.
+   * @param string[]|null $langcodes
+   *   The language codes to count under; see threadQuery().
    */
-  public function countOpen(ContentEntityInterface $host): int {
-    return $this->countThreads($host, FALSE);
+  public function countOpen(ContentEntityInterface $host, ?array $langcodes = NULL): int {
+    return $this->countThreads($host, FALSE, NULL, $langcodes);
+  }
+
+  /**
+   * Whether any note on a piece of content is open, in any language or field.
+   *
+   * One indexed query, so the publishing gate can step aside for content
+   * without open notes before it loads anything.
+   */
+  public function hasOpenNotes(string $entity_type_id, int $entity_id): bool {
+    return (bool) $this->threadStorage()->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('entity_type', $entity_type_id)
+      ->condition('entity_id', $entity_id)
+      ->condition('resolved', 0)
+      ->count()
+      ->execute();
   }
 
   /**
@@ -163,11 +190,13 @@ class NoteManager {
    *   use notes on this content at all.
    * @param bool $can_see_notes
    *   Whether the account can use notes on the content.
+   * @param string[]|null $langcodes
+   *   The language codes to look under; see threadQuery().
    *
    * @return int[]
    *   User IDs, at most 20, oldest note first; 0 for a deleted account.
    */
-  public function hiddenOpenNoteOwners(ContentEntityInterface $host, AccountInterface $account, bool $can_see_notes): array {
+  public function hiddenOpenNoteOwners(ContentEntityInterface $host, AccountInterface $account, bool $can_see_notes, ?array $langcodes = NULL): array {
     $all = $this->hosts->noteFields($host);
     $hidden = $can_see_notes ? array_values(array_diff($all, $this->hosts->noteFields($host, $account))) : $all;
     if (!$hidden) {
@@ -177,7 +206,7 @@ class NoteManager {
       ->accessCheck(FALSE)
       ->condition('entity_type', $host->getEntityTypeId())
       ->condition('entity_id', (int) $host->id())
-      ->condition('entity_langcode', $this->hosts->visibleLangcodes($host), 'IN')
+      ->condition('entity_langcode', $langcodes ?? $this->hosts->visibleLangcodes($host), 'IN')
       ->condition('field_name', $hidden, 'IN')
       ->condition('resolved', 0)
       ->groupBy('uid')

@@ -15,6 +15,7 @@ use Drupal\user\RoleInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Psr\Log\AbstractLogger;
 
 /**
  * Tests who can be mentioned, and who is emailed.
@@ -198,13 +199,45 @@ class MentionsAndMailTest extends EditorialNotesKernelTestBase {
     $this->assertSame([], $messenger->messagesByType('error'));
 
     // One that throws: the request is not failed, and the next email still
-    // goes.
+    // goes. The log says which note and content, never the address the
+    // transport's error quotes.
+    $logger = new class() extends AbstractLogger {
+
+      /**
+       * The messages logged, placeholders filled.
+       *
+       * @var string[]
+       */
+      public array $lines = [];
+
+      /**
+       * {@inheritdoc}
+       *
+       * @param mixed $level
+       *   The level.
+       * @param string|\Stringable $message
+       *   The message.
+       * @param array<string, mixed> $context
+       *   The placeholders.
+       */
+      public function log($level, string|\Stringable $message, array $context = []): void {
+        $this->lines[] = strtr((string) $message, array_map('strval', array_filter($context, 'is_scalar')));
+      }
+
+    };
+    $this->container->get('logger.factory')->addLogger($logger);
     $state->set(FailingMail::THROW, TRUE);
     $this->manager()->addReply($thread, '@northwind_reviewer again', [(int) $this->reviewer->id()], $this->editor);
     $this->manager()->addReply($thread, '@northwind_reviewer and again', [(int) $this->reviewer->id()], $this->editor);
     $this->assertSame(0, $notifier->flush());
     $this->assertSame(3, $state->get(FailingMail::ATTEMPTS));
     $this->assertSame([], $messenger->messagesByType('error'));
+    $failures = array_values(array_filter($logger->lines, static fn (string $line): bool => str_contains($line, 'could not be sent')));
+    $this->assertCount(2, $failures);
+    $this->assertSame('A note email could not be sent (note ' . $thread->id() . ' on node ' . $node->id() . '): RuntimeException.', $failures[0]);
+    foreach ($logger->lines as $line) {
+      $this->assertStringNotContainsString('@example.test', $line, 'No address reaches the log.');
+    }
   }
 
   /**

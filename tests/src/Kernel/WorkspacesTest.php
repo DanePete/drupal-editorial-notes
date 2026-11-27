@@ -106,4 +106,34 @@ class WorkspacesTest extends EditorialNotesKernelTestBase {
     $this->assertTrue($live->isPublished());
   }
 
+  /**
+   * A workspace's edit of live content goes live like a forward draft.
+   *
+   * Its revision is not the live one, so publishing the workspace puts new
+   * text live; open notes on the content hold it, as they hold a draft.
+   */
+  public function testWorkspaceEditOfLiveContent(): void {
+    $this->config('editorial_notes.settings')->set('block_publishing', TRUE)->save();
+    $node = $this->createArticle('<p>The quick brown fox.</p>', ['status' => 1, 'title' => 'Acme live']);
+    $thread = $this->startNote($node, 'quick', $this->editor);
+
+    $this->switchToWorkspace('stage');
+    $staged = $this->entityTypeManager->getStorage('node')->load((int) $node->id());
+    assert($staged instanceof NodeInterface);
+    $staged->setTitle('Acme live, reworded')->save();
+    try {
+      $this->workspaces['stage']->publish();
+      $this->fail('The workspace was published.');
+    }
+    catch (WorkspacePublishException $e) {
+      $this->assertStringContainsString('Acme live, reworded', $e->getMessage());
+    }
+    $this->switchToLive();
+    $this->manager()->setResolved($thread, TRUE, $this->editor);
+    $this->workspaces['stage']->publish();
+    $live = $this->entityTypeManager->getStorage('node')->loadUnchanged((int) $node->id());
+    assert($live instanceof NodeInterface);
+    $this->assertSame('Acme live, reworded', $live->label());
+  }
+
 }

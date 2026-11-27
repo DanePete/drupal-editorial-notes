@@ -12,7 +12,6 @@ use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Flood\FloodInterface;
 use Drupal\Core\Mail\MailManagerInterface;
 use Drupal\Core\Session\AccountInterface;
-use Drupal\Core\Utility\Error;
 use Drupal\user\EntityOwnerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -35,7 +34,7 @@ class Notifier implements DestructableInterface {
   /**
    * Emails worked out in this request and not yet sent.
    *
-   * @var list<array{key: string, to: string, langcode: string, params: array<string, mixed>, thread: int}>
+   * @var list<array{key: string, to: string, langcode: string, params: array<string, mixed>, thread: int, host: string}>
    */
   protected array $pending = [];
 
@@ -230,6 +229,7 @@ class Notifier implements DestructableInterface {
         'langcode' => $user->getPreferredLangcode(),
         'params' => $params + ['recipient' => (string) $user->getDisplayName()],
         'thread' => (int) $thread->id(),
+        'host' => $host->getEntityTypeId() . ' ' . $host->id(),
       ];
       $queued++;
     }
@@ -256,10 +256,19 @@ class Notifier implements DestructableInterface {
         }
       }
       catch (\Throwable $e) {
-        Error::logException($this->logger, $e, 'A note email could not be sent (note @id): @message', ['@id' => $item['thread']]);
+        // Only the exception's class: mail transports put the recipient's
+        // address in their messages, and the log carries no personal data.
+        $this->logger->error('A note email could not be sent (note @id on @host): @class.', [
+          '@id' => $item['thread'],
+          '@host' => $item['host'],
+          '@class' => get_class($e),
+        ]);
         continue;
       }
-      $this->logger->error('A note email could not be sent (note @id).', ['@id' => $item['thread']]);
+      $this->logger->error('A note email could not be sent (note @id on @host).', [
+        '@id' => $item['thread'],
+        '@host' => $item['host'],
+      ]);
     }
     return $sent;
   }

@@ -23,7 +23,9 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
  * Publishing a workspace saves its revisions as syncing saves, which the
  * check before saving lets through, so the gate is applied here first: if
  * any content the workspace would publish goes live with open notes, the
- * whole publication stops, as Workspaces does for its own conflicts.
+ * whole publication stops, as Workspaces does for its own conflicts. A
+ * workspace's revision is never the live one, so, like a forward draft, it
+ * goes live unless it is not published at all.
  */
 class WorkspacePublishGate implements EventSubscriberInterface {
 
@@ -94,19 +96,19 @@ class WorkspacePublishGate implements EventSubscriberInterface {
         continue;
       }
       foreach (array_chunk($revisions, 50, TRUE) as $chunk) {
-        $live = $storage->loadMultiple(array_values($chunk));
         foreach ($storage->loadMultipleRevisions(array_keys($chunk)) as $revision) {
           if (!$revision instanceof ContentEntityInterface) {
             continue;
           }
-          $current = $live[$revision->id()] ?? NULL;
           foreach ($revision->getTranslationLanguages() as $langcode => $language) {
             $translation = $revision->getTranslation((string) $langcode);
-            $before = $current instanceof ContentEntityInterface && $current->hasTranslation((string) $langcode) ? $current->getTranslation((string) $langcode) : NULL;
-            if (!$this->goesLive($translation, $before)) {
+            // Published here, it becomes the live revision when the workspace
+            // is published; PublishGate decides whether it was live already,
+            // by the same rule as every other path.
+            if (!$translation instanceof EntityPublishedInterface || !$translation->isPublished()) {
               continue;
             }
-            $reason = $this->gate->reason($before ?? $translation, $this->currentUser);
+            $reason = $this->gate->checkPublish($translation, $this->currentUser);
             if ($reason !== NULL) {
               $blocked[(string) $translation->label()] = $reason;
             }
@@ -115,16 +117,6 @@ class WorkspacePublishGate implements EventSubscriberInterface {
       }
     }
     return $blocked;
-  }
-
-  /**
-   * Whether a workspace revision publishes what is unpublished on the site.
-   */
-  protected function goesLive(ContentEntityInterface $revision, ?ContentEntityInterface $live): bool {
-    if (!$revision instanceof EntityPublishedInterface || !$revision->isPublished()) {
-      return FALSE;
-    }
-    return !$live instanceof EntityPublishedInterface || !$live->isPublished();
   }
 
 }

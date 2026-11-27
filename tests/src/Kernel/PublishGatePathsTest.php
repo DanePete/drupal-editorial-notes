@@ -81,6 +81,8 @@ class PublishGatePathsTest extends EditorialNotesKernelTestBase {
       'use editorial transition create_new_draft',
       'use editorial transition publish',
       'use editorial transition archive',
+      'use editorial transition archived_draft',
+      'use editorial transition archived_published',
       'edit any page content',
       'view any unpublished content',
       'view latest version',
@@ -138,6 +140,96 @@ class PublishGatePathsTest extends EditorialNotesKernelTestBase {
     $page->save();
     $this->assertTrue($this->reload($page)->isPublished());
     $this->assertNotNull($thread->id());
+  }
+
+  /**
+   * Reverting to an older published revision goes live, without a workflow.
+   */
+  public function testRevertUnmoderated(): void {
+    $storage = $this->container->get('entity_type.manager')->getStorage('node');
+    $page = $this->createPage(TRUE);
+    $published_revision = (int) $page->getRevisionId();
+    $page->setNewRevision();
+    $page->setUnpublished()->save();
+    $this->startNote($page, 'text', $this->editor);
+
+    $page = $this->reload($page);
+    $page->setPublished();
+    $this->assertSaveBlocked($page, 'This content has open notes (1)');
+
+    // "Revert" on the Revisions tab: the old revision becomes a new default.
+    $old = $storage->loadRevision($published_revision);
+    assert($old instanceof NodeInterface);
+    $reverted = $storage->createRevision($old);
+    $this->assertSaveBlocked($reverted, 'This content has open notes (1)');
+
+    // Making the old published revision the default, without a new one.
+    $old = $storage->loadRevision($published_revision);
+    assert($old instanceof NodeInterface);
+    $old->isDefaultRevision(TRUE);
+    $this->assertSaveBlocked($old, 'This content has open notes (1)');
+    $this->assertFalse($this->reload($page)->isPublished(), 'Nothing went live.');
+  }
+
+  /**
+   * Reverting to a published revision goes live under Content Moderation.
+   */
+  public function testRevertModerated(): void {
+    $storage = $this->container->get('entity_type.manager')->getStorage('node');
+    $article = $this->createArticle('<p>The quick brown fox.</p>', ['moderation_state' => 'published']);
+    $published_revision = (int) $article->getRevisionId();
+    $article = $this->reload($article);
+    $article->setNewRevision();
+    $article->set('moderation_state', 'archived')->save();
+    $this->startNote($article, 'quick', $this->editor);
+
+    $old = $storage->loadRevision($published_revision);
+    assert($old instanceof NodeInterface);
+    $reverted = $storage->createRevision($old);
+    $this->assertSame('published', $reverted->get('moderation_state')->value, 'A revert carries the old state.');
+    $this->assertCount(1, $reverted->validate());
+    $this->assertSaveBlocked($reverted, 'This content has open notes (1)');
+    $this->assertSame('archived', $this->reload($article)->get('moderation_state')->value);
+  }
+
+  /**
+   * Live content stays editable; a forward draft still goes live.
+   *
+   * A published revision that is not the default is not live: under Content
+   * Moderation every published state is a default revision state, so this is
+   * checked without a workflow.
+   */
+  public function testWhatCountsAsLive(): void {
+    // Editing the live revision of published, moderated content.
+    $article = $this->createArticle('<p>The quick brown fox.</p>', ['moderation_state' => 'published']);
+    $this->startNote($article, 'quick', $this->editor);
+    $article = $this->reload($article);
+    $article->setNewRevision();
+    $article->set('title', 'A fix to live content')->set('moderation_state', 'published')->save();
+    $this->assertSame('A fix to live content', $this->reload($article)->label());
+
+    // A forward draft on top of it, then publishing that draft.
+    $draft = $this->reload($article);
+    $draft->setNewRevision();
+    $draft->set('moderation_state', 'draft')->save();
+    $draft = $this->reload($article);
+    $draft->set('moderation_state', 'published');
+    $this->assertSaveBlocked($draft, 'This content has open notes (1)');
+
+    // A non-default published revision of unpublished content is not live,
+    // and saving one is not going live; publishing the default still is.
+    $page = $this->createPage(FALSE);
+    $this->startNote($page, 'text', $this->editor);
+    $page->setNewRevision();
+    $page->isDefaultRevision(FALSE);
+    $page->setPublished()->save();
+    $storage = $this->container->get('entity_type.manager')->getStorage('node');
+    $storage->resetCache([(int) $page->id()]);
+    $default = $storage->load((int) $page->id());
+    assert($default instanceof NodeInterface);
+    $this->assertFalse($default->isPublished());
+    $default->setPublished();
+    $this->assertSaveBlocked($default, 'This content has open notes (1)');
   }
 
   /**

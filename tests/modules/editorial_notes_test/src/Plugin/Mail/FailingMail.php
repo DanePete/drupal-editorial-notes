@@ -71,7 +71,8 @@ class FailingMail implements MailInterface, ContainerFactoryPluginInterface {
   public function mail(array $message) {
     $this->state->set(self::ATTEMPTS, (int) $this->state->get(self::ATTEMPTS, 0) + 1);
     if ($this->state->get(self::THROW)) {
-      throw new \RuntimeException('The test mail server is down.');
+      // Real transports quote the recipient in their errors.
+      throw new \RuntimeException('Could not deliver to ' . $message['to'] . ': the test mail server is down.');
     }
     return FALSE;
   }
