@@ -1,7 +1,7 @@
 {
     "name": "drupal/editorial_notes",
     "type": "drupal-module",
-    "description": "Free, text-anchored comment threads with mentions inside CKEditor 5.",
+    "description": "Text-anchored comment threads with mentions inside CKEditor 5.",
     "keywords": [
         "Drupal",
         "CKEditor 5",
@@ -13,7 +13,7 @@
     "homepage": "https://www.drupal.org/project/editorial_notes",
     "authors": [
         {
-            "name": "Dane Petersen (deadnorth)",
+            "name": "Dane Petersen",
             "homepage": "https://www.drupal.org/u/deadnorth",
             "role": "Maintainer"
         }
@@ -26,7 +26,10 @@
         "php": ">=8.3",
         "drupal/core": "^11.3 || ^12"
     },
+    "require-dev": {
+        "drush/drush": "^13 || ^14"
+    },
     "suggest": {
-        "drush/drush": "Drush 13 provides the editorial-notes:list and editorial-notes:purge-resolved commands."
+        "drush/drush": "Drush 13 provides the editorial-notes:list (edn-list) and editorial-notes:purge-resolved (edn-purge-resolved) commands, for listing notes and deleting old resolved ones."
     }
 }

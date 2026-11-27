@@ -31,6 +31,16 @@ class OtherEntityFormTest extends BrowserTestBase {
   protected $defaultTheme = 'claro';
 
   /**
+   * {@inheritdoc}
+   */
+  protected function setUp(): void {
+    // Claro where this codebase has it; Drupal 12 core's default admin theme
+    // where it does not.
+    $this->defaultTheme = $this->firstAvailableTheme(['claro', 'default_admin']);
+    parent::setUp();
+  }
+
+  /**
    * The term form gets the panel, on its description.
    */
   public function testTermForm(): void {

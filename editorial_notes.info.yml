@@ -1,6 +1,6 @@
 name: Editorial Notes
 type: module
-description: 'Comment threads anchored to selected text inside CKEditor 5, with replies, mentions, reactions and a publishing gate. Free and open source.'
+description: 'Comment threads anchored to selected text inside CKEditor 5, with replies, mentions, reactions and a publishing gate.'
 package: Content authoring
 core_version_requirement: ^11.3 || ^12
 configure: editorial_notes.settings

@@ -43,6 +43,9 @@ class EditFormTest extends BrowserTestBase {
    * {@inheritdoc}
    */
   protected function setUp(): void {
+    // Claro where this codebase has it; Drupal 12 core's default admin theme
+    // where it does not.
+    $this->defaultTheme = $this->firstAvailableTheme(['claro', 'default_admin']);
     parent::setUp();
     $this->drupalCreateContentType(['type' => 'article']);
     $this->createNotesFormat();
@@ -71,7 +74,8 @@ class EditFormTest extends BrowserTestBase {
     $this->assertSame(['entityType' => 'node', 'id' => (int) $node->id(), 'langcode' => 'en'], $config['host']);
     $this->assertSame(['body' => 'Body'], $config['fields']);
     $this->assertSame(5000, $config['maxLength']);
-    $this->assertSame('/editorial-notes/node/' . $node->id() . '/en/threads', parse_url($config['urls']['threads'], PHP_URL_PATH));
+    // The site may live in a subdirectory (drupal.org's CI serves it from /web).
+    $this->assertSame(base_path() . 'editorial-notes/node/' . $node->id() . '/en/threads', parse_url($config['urls']['threads'], PHP_URL_PATH));
     $this->assertStringEndsWith('/editorial-notes/thread/{thread}/messages', $config['urls']['reply']);
     $this->assertSame(['thumbs_up', 'check', 'eyes', 'heart', 'celebrate'], array_column($config['reactions'], 'key'));
     $assert->pageTextContains('Loading notes…');
@@ -129,7 +133,7 @@ class EditFormTest extends BrowserTestBase {
     $this->drupalGet($node->toUrl('edit-form'));
 
     $report = [
-      $thread->uuid() => [
+      (string) $thread->uuid() => [
         'field' => 'body',
         'delta' => 0,
         'anchor' => [
@@ -141,7 +145,7 @@ class EditFormTest extends BrowserTestBase {
         ],
       ],
       // A note on other content is ignored.
-      $foreign->uuid() => ['field' => 'body', 'delta' => 0, 'detached' => TRUE],
+      (string) $foreign->uuid() => ['field' => 'body', 'delta' => 0, 'detached' => TRUE],
     ];
     $this->assertSession()->hiddenFieldExists('editorial_notes_anchors')->setValue(Json::encode($report));
     // Article saves make a new revision by default.

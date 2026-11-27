@@ -9,6 +9,7 @@ use Drupal\editor\Entity\Editor;
 use Drupal\editorial_notes\Drush\Commands\EditorialNotesCommands;
 use Drupal\editorial_notes\Hook\EditorialNotesHooks;
 use Drupal\editorial_notes\ReactionCatalogue;
+use Drush\Commands\DrushCommands;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -102,6 +103,9 @@ class ConfigAndOperationsTest extends EditorialNotesKernelTestBase {
     $this->manager()->setResolved($resolved, TRUE, $this->editor);
     $this->startNote($other, 'Northwind', $this->editor);
 
+    // The commands' messages go through Drush's dt(), which Composer does not
+    // autoload: Drush's preflight includes the file, as done here.
+    require_once dirname((string) (new \ReflectionClass(DrushCommands::class))->getFileName(), 3) . '/includes/output.inc';
     $commands = new EditorialNotesCommands($this->container->get('entity_type.manager'), $this->manager());
     $rows = $commands->list('node', (string) $node->id(), ['status' => 'open', 'limit' => 100]);
     $data = $rows->getArrayCopy();

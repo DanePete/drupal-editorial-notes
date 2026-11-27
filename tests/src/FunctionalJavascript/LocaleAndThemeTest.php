@@ -14,6 +14,9 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Tests notes in right-to-left and astral-plane scripts, in Olivero.
+ *
+ * Drupal 12 core has no Olivero, so there these run in Stark, core's other
+ * front-end theme, unless a contrib Olivero is installed.
  */
 #[Group('editorial_notes')]
 #[RunTestsInSeparateProcesses]
@@ -28,6 +31,14 @@ class LocaleAndThemeTest extends EditorialNotesJavascriptTestBase {
    * {@inheritdoc}
    */
   protected $defaultTheme = 'olivero';
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function setUp(): void {
+    $this->defaultTheme = $this->firstAvailableTheme(['olivero', 'stark']);
+    parent::setUp();
+  }
 
   /**
    * Arabic content in Olivero: placement, direction and anchoring.

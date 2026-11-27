@@ -12,25 +12,36 @@ include:
       - '/includes/include.drupalci.variables.yml'
       - '/includes/include.drupalci.workflows.yml'
 
+################
+# Pipeline configuration variables are defined with default values and
+# descriptions in
+# https://git.drupalcode.org/project/gitlab_templates/-/blob/main/includes/include.drupalci.variables.yml
+# Opt in to testing on the next major, the previous minor and the highest PHP
+# version. gitlab_templates leaves those variant jobs manual unless an
+# _AUTORUN_ variable starts them, so run the Drupal 12 (next major) and
+# Drupal 11.3 (previous minor) jobs on every push.
+################
 variables:
   OPT_IN_TEST_NEXT_MAJOR: '1'
   OPT_IN_TEST_PREVIOUS_MINOR: '1'
   OPT_IN_TEST_MAX_PHP: '1'
+  _AUTORUN_NEXT_MAJOR: 'push'
+  _AUTORUN_PREVIOUS_MINOR: 'push'
 
 ################
-# The default PHPUnit job runs on MySQL/MariaDB. Notes are stored through the
-# entity and database APIs only, so run the same suites on PostgreSQL and
-# SQLite too. The variables come from gitlab_templates'
-# include.drupalci.hidden-variables.yml.
+# The default PHPUnit job runs on MariaDB. Notes are stored through the entity
+# and database APIs only, so the same suites also run once on the oldest
+# PostgreSQL and SQLite versions core supports. The variables come from
+# gitlab_templates' include.drupalci.hidden-variables.yml.
 ################
-phpunit (postgresql):
+phpunit (pgsql):
   extends: phpunit
   variables:
     _TARGET_DB_TYPE: $POSTGRESQL
-    _TARGET_DB_VERSION: $CORE_PGSQL_MAX
+    _TARGET_DB_VERSION: $CORE_PGSQL_MIN
 
 phpunit (sqlite):
   extends: phpunit
   variables:
     _TARGET_DB_TYPE: $SQLITE
-    _TARGET_DB_VERSION: $CORE_SQLITE_MAX
+    _TARGET_DB_VERSION: $CORE_SQLITE_MIN

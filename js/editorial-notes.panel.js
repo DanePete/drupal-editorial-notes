@@ -175,7 +175,8 @@
       });
       this.empty = el('p', { class: 'editorial-notes__empty', hidden: true });
       this.more = button(Drupal.t('Show more resolved notes'), {
-        class: 'editorial-notes__button editorial-notes__more',
+        class:
+          'button button--small editorial-notes__button editorial-notes__more',
         hidden: true,
       });
       this.scroller = el('div', { class: 'editorial-notes__scroller' }, [
@@ -1068,7 +1069,7 @@
       const actions = el('div', { class: 'editorial-note__actions' });
       if (thread.can.reply) {
         const reply = button(Drupal.t('Reply'), {
-          class: 'editorial-notes__button',
+          class: 'button button--small editorial-notes__button',
           'aria-expanded': 'false',
           'data-action': 'reply',
         });
@@ -1080,7 +1081,10 @@
       if (thread.can.resolve) {
         const toggle = button(
           thread.resolved ? Drupal.t('Reopen') : Drupal.t('Resolve'),
-          { class: 'editorial-notes__button', 'data-action': 'status' },
+          {
+            class: 'button button--small editorial-notes__button',
+            'data-action': 'status',
+          },
         );
         toggle.addEventListener('click', () =>
           this.setResolved(thread, !thread.resolved),
@@ -1089,7 +1093,7 @@
       }
       if (thread.can.move && !thread.resolved && detached) {
         const attach = button(Drupal.t('Attach to selected text'), {
-          class: 'editorial-notes__button',
+          class: 'button button--small editorial-notes__button',
           'data-action': 'attach',
         });
         attach.addEventListener('click', () => this.attachToSelection(thread));
@@ -1335,10 +1339,11 @@
         ? Drupal.t('Delete this note and its replies?')
         : Drupal.t('Delete this message?');
       const yes = button(Drupal.t('Delete'), {
-        class: 'editorial-notes__button editorial-notes__button--danger',
+        class:
+          'button button--small button--danger editorial-notes__button editorial-notes__button--danger',
       });
       const no = button(Drupal.t('Cancel'), {
-        class: 'editorial-notes__button',
+        class: 'button button--small editorial-notes__button',
       });
       const box = el(
         'div',

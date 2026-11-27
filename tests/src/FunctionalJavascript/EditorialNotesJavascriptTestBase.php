@@ -52,7 +52,17 @@ abstract class EditorialNotesJavascriptTestBase extends WebDriverTestBase {
    * {@inheritdoc}
    */
   protected function setUp(): void {
+    // Claro where this codebase has it; Drupal 12 core's default admin theme
+    // where it does not.
+    $this->defaultTheme = $this->firstAvailableTheme([$this->defaultTheme, 'default_admin']);
     parent::setUp();
+    if ($this->defaultTheme === 'default_admin') {
+      // Default Admin keeps the form's sidebar, where the panel sits, closed
+      // below 1024 pixels, which is core's test window. Give it the wide
+      // layout Claro has at that size; DefaultAdminThemeTest covers the
+      // narrow one.
+      $this->getSession()->resizeWindow(1280, 900);
+    }
     $this->drupalCreateContentType(['type' => 'article', 'name' => 'Article']);
     $this->createNotesFormat();
     $permissions = [

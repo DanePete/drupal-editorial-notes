@@ -6,34 +6,41 @@
  * them. Each state has a cue besides color: a solid underline for a note, a
  * thicker one with an outline for the note being looked at, and a dashed one
  * for text a note is being written for.
+ *
+ * light-dark() follows the page's color-scheme, which admin themes with a
+ * dark mode set (Default Admin does). On a dark editing surface the tints are
+ * fainter and the lines lighter, so the text keeps 4.5:1 and the lines 3:1;
+ * the active highlight sits inside the note's own, so their tints add up.
+ * Themes without a color-scheme get the light values.
  */
 
 .ck-content .editorial-note-highlight {
-  border-block-end: 2px solid #8a6500;
-  background-color: rgb(255, 214, 92, 0.45);
+  border-block-end: 2px solid var(--admin-color-text-warning, light-dark(#8a6500, #dec15f));
+  background-color: light-dark(rgb(255, 214, 92, 0.45), rgb(255, 214, 92, 0.14));
 }
 
+/* A span of its own inside the note's highlight, so it draws its own,
+   thicker underline over the note's. */
 .ck-content .editorial-note-highlight--active {
-  border-block-end-width: 3px;
-  border-block-end-color: #5c4300;
-  outline: 1px solid #5c4300;
-  background-color: rgb(255, 193, 7, 0.7);
+  border-block-end: 3px solid light-dark(#5c4300, #f0d68a);
+  outline: 1px solid light-dark(#5c4300, #f0d68a);
+  background-color: light-dark(rgb(255, 193, 7, 0.7), rgb(255, 193, 7, 0.06));
 }
 
 .ck-content .editorial-note-highlight--pending {
-  border-block-end: 2px dashed #0036b1;
-  background-color: rgb(0, 82, 204, 0.16);
+  border-block-end: 2px dashed light-dark(#0036b1, #8ab4f8);
+  background-color: light-dark(rgb(0, 82, 204, 0.16), rgb(138, 180, 248, 0.18));
 }
 
 /* Images, media and other widgets inside a noted passage. */
 .ck-content .ck-widget.editorial-note-highlight {
-  outline: 3px solid #8a6500;
+  outline: 3px solid var(--admin-color-text-warning, light-dark(#8a6500, #dec15f));
   outline-offset: 2px;
 }
 
 .ck-content .ck-widget.editorial-note-highlight--active {
   outline-width: 4px;
-  outline-color: #5c4300;
+  outline-color: light-dark(#5c4300, #f0d68a);
 }
 
 @media (forced-colors: active) {

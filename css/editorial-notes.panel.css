@@ -2,17 +2,21 @@
  * @file
  * The notes panel on content edit forms.
  *
- * Colors come from the surrounding theme where they can (text, background,
- * links); tints are mixed from the current text color, so the panel follows
- * light and dark admin themes alike. Buttons use the theme's own .button
- * styles.
+ * Buttons carry core's button classes, so the theme styles them as its own;
+ * the editorial-notes__button rules below are only a fallback for themes
+ * without them. Other colors come from the surrounding theme (text,
+ * background); tints are mixed from the current text color, so the panel
+ * follows light and dark admin themes alike. The accent and the danger cue
+ * color borders only, never text: Default Admin's status colors (which have
+ * light and dark values), else Claro's, else a mid tone that keeps 3:1
+ * against white and against a dark surface.
  */
 
 .editorial-notes {
   --editorial-notes-border: color-mix(in sRGB, currentColor 22%, transparent);
   --editorial-notes-tint: color-mix(in sRGB, currentColor 6%, transparent);
-  --editorial-notes-accent: #8a6500;
-  --editorial-notes-danger: #b3261e;
+  --editorial-notes-accent: var(--admin-color-text-warning, var(--color-sunglow-shaded, #b58900));
+  --editorial-notes-danger: var(--admin-color-error, var(--color-maximumred, #e5484d));
 
   margin-block: 1rem;
   padding: 1rem;
@@ -38,6 +42,12 @@
     max-height: calc(100vh - var(--drupal-displace-offset-top, 0px) - 12rem);
     overscroll-behavior: contain;
   }
+}
+
+/* The panel shows and hides its parts with the hidden attribute. Its own
+   flex rows and a theme's display rule for .button would otherwise undo it. */
+.editorial-notes [hidden] {
+  display: none;
 }
 
 .editorial-notes__title {
@@ -121,11 +131,12 @@
   border-radius: 0.375rem;
 }
 
+/* No tint behind the active note: the theme's own danger text (Delete) only
+   keeps 4.5:1 on the theme's surface. The frame and stripe mark it. */
 .editorial-note.is-active {
   border-color: currentColor;
   border-inline-start-width: 6px;
   border-inline-start-color: var(--editorial-notes-accent);
-  background: var(--editorial-notes-tint);
 }
 
 .editorial-note.is-detached {
@@ -137,8 +148,15 @@
 }
 
 .editorial-note:focus-visible,
-.editorial-notes button:focus-visible,
+.editorial-notes button:not(.button):focus-visible,
 .editorial-notes textarea:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* Buttons keep the theme's focus ring; this one is for themes without one.
+   currentColor would draw a white ring round a theme's filled primary. */
+:where(.editorial-notes .button:focus-visible) {
   outline: 3px solid currentColor;
   outline-offset: 2px;
 }
@@ -261,10 +279,6 @@ button.editorial-note__quote:hover {
   border-radius: 0.375rem;
 }
 
-.editorial-note__palette[hidden] {
-  display: none;
-}
-
 .editorial-note__actions,
 .editorial-note__message-actions,
 .editorial-note__confirm,
@@ -276,17 +290,17 @@ button.editorial-note__quote:hover {
   margin-block-start: 0.5rem;
 }
 
-.editorial-note__actions[hidden] {
-  display: none;
-}
-
 .editorial-note__confirm p {
   flex-basis: 100%;
   margin: 0;
 }
 
-/* Buttons work without a theme's .button styles too. */
-.editorial-notes__button {
+/*
+ * Buttons work without a theme's .button styles too. :where() keeps these
+ * rules at zero specificity, so wherever a theme styles .button, its rules
+ * win whatever the order the stylesheets load in.
+ */
+:where(.editorial-notes__button) {
   min-height: 2rem;
   padding: 0.25rem 0.75rem;
   cursor: pointer;
@@ -298,12 +312,22 @@ button.editorial-note__quote:hover {
   font-size: 0.875rem;
 }
 
-.editorial-notes__button--primary {
+:where(.editorial-notes__button--primary) {
   font-weight: 700;
 }
 
-.editorial-notes__button--danger {
-  color: var(--editorial-notes-danger);
+/* The word says what it does; the border is the cue, so the text keeps the
+   theme's contrast. */
+:where(.editorial-notes__button--danger) {
+  border-color: var(--editorial-notes-danger);
+}
+
+/* A theme's button margins are for form actions; the panel spaces its rows
+   with gap, and stays compact in a sidebar. One height for every button, so
+   a theme's shorter danger button lines up with Cancel beside it. */
+.editorial-notes .button.editorial-notes__button {
+  min-height: 2rem;
+  margin: 0;
 }
 
 .editorial-notes__button--link {
@@ -318,7 +342,7 @@ button.editorial-note__quote:hover {
   font-size: 0.875rem;
 }
 
-.editorial-notes__button:disabled {
+:where(.editorial-notes__button:disabled) {
   cursor: wait;
   opacity: 0.6;
 }
@@ -375,10 +399,6 @@ button.editorial-note__quote:hover {
   background: Canvas;
 }
 
-.editorial-notes__suggestions[hidden] {
-  display: none;
-}
-
 .editorial-notes__suggestion {
   padding: 0.375rem 0.5rem;
   cursor: pointer;
@@ -393,6 +413,7 @@ button.editorial-note__quote:hover {
 }
 
 .editorial-notes__more {
+  justify-content: center;
   width: 100%;
 }
 

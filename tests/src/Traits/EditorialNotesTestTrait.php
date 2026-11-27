@@ -21,6 +21,32 @@ use Drupal\user\RoleInterface;
 trait EditorialNotesTestTrait {
 
   /**
+   * Returns the first of these themes that this codebase has, else Stark.
+   *
+   * Drupal 12 core ships neither Claro nor Olivero. A test that uses one of
+   * them for realism falls back to a theme core 12 has, and still uses a
+   * contrib copy where one is installed.
+   *
+   * @param list<string> $themes
+   *   Theme machine names, preferred first.
+   */
+  protected function firstAvailableTheme(array $themes): string {
+    // core/lib/Drupal.php is three levels below the Drupal root. Unlike
+    // $this->root, this is known before setUp() on every supported core.
+    $root = dirname((string) (new \ReflectionClass(\Drupal::class))->getFileName(), 3);
+    foreach ($themes as $theme) {
+      foreach (["core/themes/$theme", "themes/$theme", "themes/*/$theme"] as $pattern) {
+        foreach (glob("$root/$pattern") ?: [] as $directory) {
+          if (is_file("$directory/$theme.info.yml")) {
+            return $theme;
+          }
+        }
+      }
+    }
+    return 'stark';
+  }
+
+  /**
    * Creates a CKEditor 5 text format with the Add note button.
    *
    * @param string $id

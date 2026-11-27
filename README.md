@@ -1,11 +1,27 @@
 # Editorial Notes
 
+## Table of contents
+
+- Introduction
+- Requirements
+- Installation
+- Configuration
+- Usage
+- Architecture
+- API
+- Troubleshooting
+- FAQ
+- Maintainers
+
+
+## Introduction
+
 Editorial Notes lets editors attach comment threads, called notes, to passages
 of text while they edit, the way comments work in a shared document. A note is
 anchored to the selected text inside CKEditor 5 and moves with it as the text
 around it changes. People reply, mention colleagues, react, and resolve notes
-when they are dealt with. Optionally, open notes stop content from being
-published.
+when they are dealt with. Optionally, open notes hold back any new version
+of the content from going live until they are resolved.
 
 CKEditor 5's own comments are part of a paid plan. This module builds the
 same idea on CKEditor 5's open-source markers API and is free.
@@ -35,19 +51,6 @@ Report bugs and suggest features in the
 [issue queue](https://www.drupal.org/project/issues/editorial_notes).
 
 
-## Table of contents
-
-- Requirements
-- Installation
-- Configuration
-- Usage
-- Architecture
-- API
-- Troubleshooting
-- FAQ
-- Maintainers
-
-
 ## Requirements
 
 - Drupal 11.3 or later, or Drupal 12.
@@ -59,13 +62,21 @@ Optional:
 - Views (core) adds the notes overview at Content » Notes.
 - Content Moderation (core) lets the publishing gate act on moderation
   states. Without it, the gate acts on the Published checkbox.
-- Drush 13 provides `editorial-notes:list` and `editorial-notes:purge-resolved`.
+- Drush 13 provides `editorial-notes:list` (`edn-list`) and
+  `editorial-notes:purge-resolved` (`edn-purge-resolved`); see "Drush" under
+  Usage.
 
 
 ## Installation
 
-Install as you would normally install a contributed Drupal module. For further
-information, see
+Install as you would normally install a contributed Drupal module:
+
+```sh
+composer require drupal/editorial_notes
+drush en editorial_notes
+```
+
+For further information, see
 [Installing Drupal Modules](https://www.drupal.org/docs/extending-drupal/installing-drupal-modules).
 
 The module ships its CKEditor 5 plugin already built, in `js/build`. You only
@@ -138,8 +149,8 @@ account ID; on a site with more, people beyond that cannot be suggested.
 
 ### The Notes panel
 
-On node forms in Claro and Gin, the panel sits in the form's sidebar and stays
-in view as you scroll. On other forms it follows the fields.
+On node forms in Claro and core's Default Admin, the panel sits in the form's
+sidebar and stays in view as you scroll. On other forms it follows the fields.
 
 - **Open** and **Resolved** switch between the open notes, in the order they
   appear in the text, and the resolved ones, most recent first.
@@ -254,6 +265,22 @@ notes, so a copy can be published at once, whatever notes the original has.
   decision made elsewhere: migrations, content deployment tools;
 - turning the gate off, for example
   `drush config:set editorial_notes.settings block_publishing 0`.
+
+
+### Drush
+
+```sh
+# The 100 open notes with the latest activity (alias: edn-list).
+drush editorial-notes:list
+# Every note on node 12, open or resolved.
+drush edn-list node 12 --status=all
+# Open notes as JSON, for a script.
+drush edn-list --format=json
+# Delete resolved notes untouched for six months, with their replies
+# (alias: edn-purge-resolved; the default is 90 days). It asks first; add
+# --yes in a script.
+drush editorial-notes:purge-resolved --older-than=180
+```
 
 
 ## Architecture
@@ -383,15 +410,25 @@ there.
 ### Compatibility
 
 - Databases: everything goes through the entity and database APIs, with no
-  engine-specific SQL. The tests run on SQLite and MariaDB locally, and on
-  MySQL/MariaDB, PostgreSQL and SQLite on drupal.org.
+  engine-specific SQL. The tests were run locally on Drupal 11.4 with SQLite
+  and MariaDB. The drupal.org pipeline runs them on MySQL/MariaDB, PostgreSQL
+  and SQLite, and on Drupal 11.3 and 12.
 - Hosting: the module writes no files and needs no environment variable,
   service or CDN, so it runs on read-only file systems and any host.
-- Themes: the panel uses the theme's own buttons and colors. In Claro, Gin
-  and core's Default Admin it sits in the form's sidebar; in themes that keep
-  that area as vertical tabs, such as Olivero and Stark, it follows the
-  fields. Default Admin and Gin close that sidebar on narrower screens;
-  starting or opening a note opens it again.
+- Themes: the panel's buttons carry core's `button` classes, so the theme
+  styles them as its own, and its other colors follow the theme's text color,
+  with Default Admin's status colors where the theme has them. The panel's
+  own colors (highlights, accents, borders) meet WCAG AA contrast in Claro and
+  in Default Admin's light and dark modes, and the panel never lowers the
+  contrast of the theme's buttons. Tested in Claro, Default Admin, Olivero and
+  Stark. In Claro and Default
+  Admin the panel sits in the form's sidebar; in themes that keep that area as
+  vertical tabs, such as Olivero and Stark, it follows the fields. Default
+  Admin closes that sidebar on narrower screens; starting or opening a note
+  opens it again.
+- Gin was not tested. It turns the same area into a sidebar as Claro does, and
+  the panel opens Gin's sidebar the way it opens Default Admin's, so it is
+  expected to behave like Default Admin, but that is unverified.
 - Languages: every string is translatable; notes work on right-to-left text
   and on astral-plane scripts and emoji (Adlam, Osage, CJK Extension B), and
   the panel follows the page's direction. Context around a quote is counted

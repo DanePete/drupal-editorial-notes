@@ -50,7 +50,7 @@ class DrushCommandsTest extends BrowserTestBase {
     $rows = json_decode($this->getOutput(), TRUE);
     $this->assertIsArray($rows);
     $this->assertSame(['open', 'resolved'], array_values(array_map(fn (array $row): string => $row['status'], $rows)));
-    $this->assertSame('node/' . $node->id(), $rows[$open->id()]['content']);
+    $this->assertSame('node/' . $node->id(), $rows[(int) $open->id()]['content']);
 
     $this->drush('editorial-notes:purge-resolved', [], ['older-than' => '180', 'yes' => NULL]);
     $this->assertStringContainsString('Deleted 1 resolved notes.', $this->getErrorOutput() . $this->getOutput());

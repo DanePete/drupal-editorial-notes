@@ -229,7 +229,7 @@ class NoteManagerTest extends EditorialNotesKernelTestBase {
     $node->setNewRevision();
     $node->set('body', ['value' => '<p>Today the quick brown fox jumps.</p>', 'format' => 'notes_html'])->save();
     $updated = $this->manager()->applyAnchors($node, [
-      $kept->uuid() => [
+      (string) $kept->uuid() => [
         'field' => 'body',
         'delta' => 0,
         'anchor' => [
@@ -240,10 +240,10 @@ class NoteManagerTest extends EditorialNotesKernelTestBase {
           'end' => 25,
         ],
       ],
-      $lost->uuid() => ['field' => 'body', 'delta' => 0, 'detached' => TRUE],
+      (string) $lost->uuid() => ['field' => 'body', 'delta' => 0, 'detached' => TRUE],
       // Neither resolved notes nor other content's notes can be touched.
-      $resolved->uuid() => ['field' => 'body', 'delta' => 0, 'anchor' => ['exact' => 'Today']],
-      $elsewhere->uuid() => ['field' => 'body', 'delta' => 0, 'anchor' => ['exact' => 'Today']],
+      (string) $resolved->uuid() => ['field' => 'body', 'delta' => 0, 'anchor' => ['exact' => 'Today']],
+      (string) $elsewhere->uuid() => ['field' => 'body', 'delta' => 0, 'anchor' => ['exact' => 'Today']],
       'not-a-uuid' => ['field' => 'body', 'anchor' => ['exact' => 'x']],
       'bad-entry' => 'nonsense',
     ]);
@@ -266,8 +266,8 @@ class NoteManagerTest extends EditorialNotesKernelTestBase {
     // A report that moves a note to another field, or carries a bad anchor,
     // is skipped.
     $this->assertSame(0, $this->manager()->applyAnchors($node, [
-      $kept->uuid() => ['field' => 'title', 'delta' => 0, 'anchor' => ['exact' => 'Acme']],
-      $lost->uuid() => ['field' => 'body', 'delta' => 0, 'anchor' => ['exact' => '']],
+      (string) $kept->uuid() => ['field' => 'title', 'delta' => 0, 'anchor' => ['exact' => 'Acme']],
+      (string) $lost->uuid() => ['field' => 'body', 'delta' => 0, 'anchor' => ['exact' => '']],
     ]));
     $this->assertSame(0, $this->manager()->applyAnchors($node, 'not an array'));
 
@@ -276,7 +276,7 @@ class NoteManagerTest extends EditorialNotesKernelTestBase {
     $anchor = ['exact' => 'brown fox', 'prefix' => '', 'suffix' => '', 'start' => 16, 'end' => 25];
     foreach ([1, 5000000000, -1] as $delta) {
       $this->assertSame(0, $this->manager()->applyAnchors($node, [
-        $kept->uuid() => ['field' => 'body', 'delta' => $delta, 'anchor' => $anchor],
+        (string) $kept->uuid() => ['field' => 'body', 'delta' => $delta, 'anchor' => $anchor],
       ]), "Delta $delta");
     }
     $this->assertSame(0, $this->mustReload($kept)->getDelta());

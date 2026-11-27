@@ -7,7 +7,6 @@ namespace Drupal\editorial_notes\Drush\Commands;
 use Consolidation\OutputFormatters\StructuredData\RowsOfFields;
 use Drupal\Component\Utility\Unicode;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
-use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\editorial_notes\NoteManager;
 use Drupal\editorial_notes\NoteThreadInterface;
 use Drush\Attributes as CLI;
@@ -20,7 +19,6 @@ use Drush\Commands\DrushCommands;
 final class EditorialNotesCommands extends DrushCommands {
 
   use AutowireTrait;
-  use StringTranslationTrait;
 
   public function __construct(
     protected EntityTypeManagerInterface $entityTypeManager,
@@ -39,7 +37,7 @@ final class EditorialNotesCommands extends DrushCommands {
    * @param array<string, mixed> $options
    *   The command options.
    */
-  #[CLI\Command(name: 'editorial-notes:list', aliases: ['enl'])]
+  #[CLI\Command(name: 'editorial-notes:list', aliases: ['edn-list'])]
   #[CLI\Argument(name: 'entity_type', description: 'Only notes on this entity type, such as node.')]
   #[CLI\Argument(name: 'entity_id', description: 'Only notes on this entity; needs the entity type.')]
   #[CLI\Option(name: 'status', description: 'open, resolved or all.')]
@@ -66,10 +64,10 @@ final class EditorialNotesCommands extends DrushCommands {
   ): RowsOfFields {
     $status = (string) $options['status'];
     if (!in_array($status, ['open', 'resolved', 'all'], TRUE)) {
-      throw new \InvalidArgumentException('--status must be open, resolved or all.');
+      throw new \InvalidArgumentException(dt('--status must be open, resolved or all.'));
     }
     if ($entity_id !== NULL && $entity_type === NULL) {
-      throw new \InvalidArgumentException('Give the entity type as well as the ID.');
+      throw new \InvalidArgumentException(dt('Give the entity type as well as the ID.'));
     }
     $limit = max(1, min(10000, (int) $options['limit']));
     $storage = $this->entityTypeManager->getStorage('editorial_note_thread');
@@ -115,15 +113,15 @@ final class EditorialNotesCommands extends DrushCommands {
    * @param array<string, mixed> $options
    *   The command options.
    */
-  #[CLI\Command(name: 'editorial-notes:purge-resolved', aliases: ['enp'])]
+  #[CLI\Command(name: 'editorial-notes:purge-resolved', aliases: ['edn-purge-resolved'])]
   #[CLI\Option(name: 'older-than', description: 'Days since the note last changed.')]
   #[CLI\Usage(name: 'drush editorial-notes:purge-resolved --older-than=180', description: 'Delete resolved notes untouched for six months.')]
   public function purgeResolved(array $options = ['older-than' => 90]): void {
     $days = (int) $options['older-than'];
     if ($days < 1) {
-      throw new \InvalidArgumentException('--older-than must be at least 1 day.');
+      throw new \InvalidArgumentException(dt('--older-than must be at least 1 day.'));
     }
-    if (!$this->io()->confirm((string) $this->t('Delete every resolved note with no activity for @days days, with its replies?', ['@days' => $days]))) {
+    if (!$this->io()->confirm(dt('Delete every resolved note with no activity for @days days, with its replies?', ['@days' => $days]))) {
       return;
     }
     $total = 0;
@@ -131,7 +129,7 @@ final class EditorialNotesCommands extends DrushCommands {
       $count = $this->manager->purgeResolved($days * 86400, 100);
       $total += $count;
     } while ($count === 100);
-    $this->io()->success((string) $this->t('Deleted @count resolved notes.', ['@count' => $total]));
+    $this->io()->success(dt('Deleted @count resolved notes.', ['@count' => $total]));
   }
 
 }

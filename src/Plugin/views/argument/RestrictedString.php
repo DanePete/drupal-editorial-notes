@@ -19,7 +19,7 @@ class RestrictedString extends StringArgument {
   /**
    * {@inheritdoc}
    */
-  public function access(AccountInterface $account) {
+  public function access(AccountInterface $account): bool {
     return $account->hasPermission('administer editorial notes') && parent::access($account);
   }
 

@@ -193,7 +193,7 @@ class PublishGatePathsUiTest extends BrowserTestBase {
           'id' => $page->uuid(),
           'attributes' => ['status' => TRUE],
         ],
-      ]),
+      ], JSON_THROW_ON_ERROR),
       RequestOptions::HTTP_ERRORS => FALSE,
     ]);
   }

@@ -57,10 +57,11 @@
         hidden: true,
       });
       this.submitButton = button(options.submitLabel, {
-        class: 'editorial-notes__button editorial-notes__button--primary',
+        class:
+          'button button--small button--primary editorial-notes__button editorial-notes__button--primary',
       });
       this.cancelButton = button(Drupal.t('Cancel'), {
-        class: 'editorial-notes__button',
+        class: 'button button--small editorial-notes__button',
       });
       this.element = el('div', { class: 'editorial-notes__composer' }, [
         el('label', { for: id, class: 'editorial-notes__label' }, [
