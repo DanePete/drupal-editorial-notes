@@ -272,6 +272,126 @@ class PublishGatePathsTest extends EditorialNotesKernelTestBase {
   }
 
   /**
+   * A draft saved from an object loaded live is not an outdated copy later.
+   *
+   * The object's own save makes it hold the draft, so publishing that draft
+   * from it after a live fix elsewhere is still publishing a pending version.
+   */
+  public function testDraftSavedFromLiveObject(): void {
+    $storage = $this->container->get('entity_type.manager')->getStorage('node');
+    $article = $this->createArticle('<p>The quick brown fox.</p>', ['moderation_state' => 'published']);
+    $this->startNote($article, 'quick', $this->editor);
+    $storage->resetCache([(int) $article->id()]);
+    $worker = $storage->load((int) $article->id());
+    assert($worker instanceof NodeInterface);
+    $worker->setNewRevision();
+    $worker->setTitle('Draft from the worker')->set('moderation_state', 'draft')->save();
+
+    $fresh = $this->reload($article);
+    $fresh->set('moderation_state', 'published');
+    $this->assertSaveBlocked($fresh, 'This content has open notes (1)');
+
+    $live = $storage->loadUnchanged((int) $article->id());
+    assert($live instanceof NodeInterface);
+    $live->setNewRevision();
+    $live->setTitle('A live fix')->set('moderation_state', 'published')->save();
+
+    $worker->setNewRevision();
+    $worker->set('moderation_state', 'published');
+    $this->assertSaveBlocked($worker, 'This content has open notes (1)');
+    $storage->resetCache([(int) $article->id()]);
+    $default = $storage->load((int) $article->id());
+    assert($default instanceof NodeInterface);
+    $this->assertSame('A live fix', $default->label());
+  }
+
+  /**
+   * The record of what an object holds follows its saves.
+   */
+  public function testOutdatedCopyRecordFollowsSaves(): void {
+    $storage = $this->container->get('entity_type.manager')->getStorage('node');
+
+    // Saved live, then outdated by someone else's live save: still a copy of
+    // live content.
+    $page = $this->createPage(TRUE);
+    $this->startNote($page, 'text', $this->editor);
+    $worker = $storage->loadUnchanged((int) $page->id());
+    assert($worker instanceof NodeInterface);
+    $worker->setNewRevision();
+    $worker->setTitle('Worker edit')->save();
+    $other = $storage->loadUnchanged((int) $page->id());
+    assert($other instanceof NodeInterface);
+    $other->setNewRevision();
+    $other->setTitle('Another fix')->save();
+    $worker->setNewRevision();
+    $worker->setTitle('Worker again')->save();
+    $this->assertSame('Worker again', $this->reload($page)->label());
+
+    // An object whose revision moved while the gate was off holds a pending
+    // version, whatever was recorded before.
+    $page = $this->createPage(TRUE);
+    $this->startNote($page, 'text', $this->editor);
+    $worker = $storage->loadUnchanged((int) $page->id());
+    assert($worker instanceof NodeInterface);
+    $this->config('editorial_notes.settings')->set('block_publishing', FALSE)->save();
+    $worker->setNewRevision();
+    $worker->isDefaultRevision(FALSE);
+    $worker->setTitle('Pending')->save();
+    $this->config('editorial_notes.settings')->set('block_publishing', TRUE)->save();
+    $other = $storage->loadUnchanged((int) $page->id());
+    assert($other instanceof NodeInterface);
+    $other->setNewRevision();
+    $other->setTitle('Another fix')->save();
+    $worker->setNewRevision();
+    $worker->isDefaultRevision(TRUE);
+    $this->assertSaveBlocked($worker, 'This content has open notes (1)');
+  }
+
+  /**
+   * Only an object that held a published default revision is a copy of live.
+   */
+  public function testOutdatedCopyMustHaveBeenLive(): void {
+    $storage = $this->container->get('entity_type.manager')->getStorage('node');
+
+    // A pending revision saved from the object, outdated later.
+    $page = $this->createPage(TRUE);
+    $this->startNote($page, 'text', $this->editor);
+    $worker = $storage->loadUnchanged((int) $page->id());
+    assert($worker instanceof NodeInterface);
+    $worker->setNewRevision();
+    $worker->isDefaultRevision(FALSE);
+    $worker->setTitle('Pending')->save();
+    $other = $storage->loadUnchanged((int) $page->id());
+    assert($other instanceof NodeInterface);
+    $other->setNewRevision();
+    $other->setTitle('Another fix')->save();
+    $worker->setNewRevision();
+    $worker->isDefaultRevision(TRUE);
+    $this->assertSaveBlocked($worker, 'This content has open notes (1)');
+
+    // Loaded while unpublished, published by someone allowed to meanwhile.
+    $page = $this->createPage(FALSE);
+    $this->startNote($page, 'text', $this->editor);
+    $worker = $storage->loadUnchanged((int) $page->id());
+    assert($worker instanceof NodeInterface);
+    $boss = $this->createUser([
+      'access content',
+      'edit any page content',
+      'administer nodes',
+      PublishGate::BYPASS_PERMISSION,
+    ], 'acme_boss');
+    $this->actAs($boss);
+    $other = $storage->loadUnchanged((int) $page->id());
+    assert($other instanceof NodeInterface);
+    $other->setNewRevision();
+    $other->setPublished()->save();
+    $this->actAs($this->editor);
+    $worker->setNewRevision();
+    $worker->setTitle('Older text, published')->setPublished();
+    $this->assertSaveBlocked($worker, 'This content has open notes (1)');
+  }
+
+  /**
    * The bypass permission, and turning the gate off, let a save through.
    */
   public function testEscapeHatches(): void {

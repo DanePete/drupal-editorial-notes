@@ -9,6 +9,8 @@ use Drupal\content_moderation\Plugin\WorkflowType\ContentModerationInterface;
 use Drupal\Core\Entity\EntityStorageException;
 use Drupal\editorial_notes\Exception\PublishingBlockedException;
 use Drupal\editorial_notes\PublishGate;
+use Drupal\Core\Entity\ContentEntityBase;
+use Drupal\Core\Language\LanguageInterface;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\language\Entity\ConfigurableLanguage;
 use Drupal\language\Entity\ContentLanguageSettings;
@@ -233,6 +235,45 @@ class PublishGateLanguageTest extends EditorialNotesKernelTestBase {
     $this->assertContains('Publishing this also publishes the French translation, which has open notes (1). Resolve them before publishing.', $messages);
     $this->assertSaveBlocked($original);
     $this->assertFalse($this->reload($article)->getTranslation('fr')->isPublished());
+  }
+
+  /**
+   * Loading content with the gate on creates no translation objects.
+   *
+   * The gate records what each loaded object holds on every load, front end
+   * included, so the record must cost no more than two numbers.
+   */
+  public function testLoadingCreatesNoTranslationObjects(): void {
+    ConfigurableLanguage::createFromLangcode('de')->save();
+    $storage = $this->container->get('entity_type.manager')->getStorage('node');
+    $ids = [];
+    for ($i = 0; $i < 5; $i++) {
+      $page = $this->createPage(TRUE);
+      foreach (['fr', 'de'] as $langcode) {
+        $page->addTranslation($langcode, ['title' => "Page $langcode", 'status' => 1]);
+      }
+      $page->save();
+      $this->startNote($page, 'text', $this->editor);
+      $ids[] = (int) $page->id();
+    }
+    $initialized = function (array $ids) use ($storage): int {
+      $storage->resetCache($ids);
+      $count = 0;
+      foreach ($storage->loadMultiple($ids) as $node) {
+        $translations = (new \ReflectionProperty(ContentEntityBase::class, 'translations'))->getValue($node);
+        foreach ($translations as $langcode => $translation) {
+          if ($langcode !== LanguageInterface::LANGCODE_DEFAULT && isset($translation['entity'])) {
+            $count++;
+          }
+        }
+      }
+      return $count;
+    };
+    $this->config('editorial_notes.settings')->set('block_publishing', FALSE)->save();
+    $without = $initialized($ids);
+    $this->config('editorial_notes.settings')->set('block_publishing', TRUE)->save();
+    $this->assertSame($without, $initialized($ids), 'The gate adds no translation objects to a load.');
+    $this->assertSame(0, $without);
   }
 
   /**

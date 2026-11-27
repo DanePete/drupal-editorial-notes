@@ -193,8 +193,13 @@ that translation. So all of these count as going live:
 
 Saving the live revision of content that is already published is never
 blocked, so live content can always be fixed. That includes a save from code
-of an outdated copy of live content (loaded while it was live, saved after a
-newer revision), which is an edit of live content too.
+of an outdated copy of live content: an object loaded (or last saved) as the
+published default revision, still holding that revision, and saved after a
+newer one. An object that saved a draft or other pending version since then
+holds that version, and is held back like any pending version. Code that
+builds an entity from an older revision's values without its revision ID is
+judged as an edit of what is live now: that is a revert made by hand in code,
+trusted the way a save marked as syncing is.
 
 What this means on a site with Content Moderation:
 

@@ -149,10 +149,28 @@ class EntityHooks {
    */
   #[Hook('entity_load')]
   public function entityLoad(array $entities, string $entity_type_id): void {
-    if (!$this->gate->isOn() || in_array($entity_type_id, ['editorial_note_thread', 'editorial_note_message'], TRUE) || !$this->hosts->isSupportedEntityType($entity_type_id)) {
-      return;
+    if ($this->recordsRevisions($entity_type_id)) {
+      $this->gate->rememberLoaded(array_filter($entities, static fn ($entity): bool => $entity instanceof ContentEntityInterface));
     }
-    $this->gate->rememberLoaded(array_filter($entities, static fn ($entity): bool => $entity instanceof ContentEntityInterface));
+  }
+
+  /**
+   * Implements hook_entity_insert().
+   *
+   * A saved object now holds the revision just saved; see entityLoad().
+   */
+  #[Hook('entity_insert')]
+  public function entityInsert(EntityInterface $entity): void {
+    if ($entity instanceof ContentEntityInterface && $this->recordsRevisions($entity->getEntityTypeId())) {
+      $this->gate->rememberLoaded([$entity], TRUE);
+    }
+  }
+
+  /**
+   * Whether the gate keeps a record of the revisions objects of a type hold.
+   */
+  protected function recordsRevisions(string $entity_type_id): bool {
+    return $this->gate->isOn() && !in_array($entity_type_id, ['editorial_note_thread', 'editorial_note_message'], TRUE) && $this->hosts->isSupportedEntityType($entity_type_id);
   }
 
   /**
@@ -165,6 +183,10 @@ class EntityHooks {
   public function entityUpdate(EntityInterface $entity): void {
     if (!$entity instanceof ContentEntityInterface || $entity instanceof NoteThreadInterface || $entity instanceof NoteMessageInterface) {
       return;
+    }
+    // A saved object now holds the revision just saved; see entityLoad().
+    if ($this->recordsRevisions($entity->getEntityTypeId())) {
+      $this->gate->rememberLoaded([$entity], TRUE);
     }
     $original = $entity->getOriginal();
     if (!$original instanceof ContentEntityInterface || !$this->hosts->isSupportedEntityType($entity->getEntityType())) {

@@ -12,6 +12,7 @@ use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\ContentEntityTypeInterface;
 use Drupal\Core\Entity\EntityPublishedInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 
@@ -65,12 +66,14 @@ class PublishGate {
   public const BYPASS_PERMISSION = 'publish with open editorial notes';
 
   /**
-   * Which translations of each loaded object were live when it was loaded.
+   * What each loaded or saved object holds: its revision, and if default.
    *
    * Keyed by the object, so a copy made later (a revert's new revision, a
-   * form's working copy) is never mistaken for it.
+   * form's working copy) is never mistaken for it. Only two numbers per
+   * object: whether a translation was published is read from the revision
+   * itself, and only when it decides a save.
    *
-   * @var \WeakMap<\Drupal\Core\Entity\ContentEntityInterface, array<string, bool>>
+   * @var \WeakMap<\Drupal\Core\Entity\ContentEntityInterface, array{revision: int, default: bool}>
    */
   protected \WeakMap $loadedLive;
 
@@ -202,22 +205,29 @@ class PublishGate {
   }
 
   /**
-   * Remembers which translations of loaded objects were live at load time.
+   * Remembers the revision objects hold when they are loaded or saved.
+   *
+   * Called from hook_entity_load(), and from the insert and update hooks so
+   * an object's record follows its own saves. It creates no translation
+   * objects: this runs on every load while the gate is on, front end
+   * included.
    *
    * @param \Drupal\Core\Entity\ContentEntityInterface[] $entities
-   *   Objects just loaded from storage.
+   *   Objects just loaded from storage, or just saved.
+   * @param bool $saved
+   *   TRUE from the insert and update hooks, which run before the object's
+   *   loaded revision ID moves to the revision just saved.
    */
-  public function rememberLoaded(array $entities): void {
+  public function rememberLoaded(array $entities, bool $saved = FALSE): void {
     foreach ($entities as $entity) {
-      if (!$entity->getEntityType()->isRevisionable() || !$entity->isDefaultRevision()) {
+      if (!$entity->getEntityType()->isRevisionable()) {
         continue;
       }
-      $live = [];
-      foreach (array_keys($entity->getTranslationLanguages()) as $langcode) {
-        $translation = $entity->getTranslation((string) $langcode);
-        $live[(string) $langcode] = $translation instanceof EntityPublishedInterface && $translation->isPublished();
-      }
-      $this->loadedLive[$entity->getUntranslated()] = $live;
+      $revision = $saved ? $entity->getRevisionId() : $entity->getLoadedRevisionId();
+      $this->loadedLive[$entity->getUntranslated()] = [
+        'revision' => (int) $revision,
+        'default' => $entity->isDefaultRevision(),
+      ];
     }
   }
 
@@ -308,16 +318,44 @@ class PublishGate {
     }
     $loaded = $entity->getLoadedRevisionId();
     // An object rebuilt from values says no revision it starts from; it is
-    // judged against what is live now, as an edit of it.
+    // judged against what is live now, as an edit of it. Code that rebuilds
+    // an entity from an older revision's values without its revision ID is
+    // reverting by hand, a choice made in code like setting the syncing
+    // flag, so it is trusted the same way.
     if (empty($loaded) || (int) $loaded === (int) $stored->getRevisionId()) {
       return TRUE;
     }
     // A save that starts from any other revision than the live one puts other
     // text live: a forward draft, a reverted revision, a promoted one. The
-    // exception is an outdated copy: loaded as the live revision, published
-    // in this translation then, and saved after a newer one.
-    $live = $this->loadedLive[$entity->getUntranslated()] ?? NULL;
-    return $live !== NULL && !empty($live[$entity->language()->getId()]) && $this->isOutdatedCopy($entity, $stored);
+    // exception is an outdated copy of live content: an object that still
+    // holds the revision it held when it was loaded or last saved, which was
+    // the default revision then and published in this translation, and which
+    // a newer default has since replaced. An object's own later save moves its
+    // loaded revision ID, so a draft saved from it is never mistaken for one.
+    $record = $this->loadedLive[$entity->getUntranslated()] ?? NULL;
+    if ($record === NULL || !$record['default'] || $record['revision'] !== (int) $loaded || !$this->isOutdatedCopy($entity, $stored)) {
+      return FALSE;
+    }
+    return $this->wasPublishedIn((int) $loaded, $entity);
+  }
+
+  /**
+   * Whether a stored revision was published in a translation.
+   *
+   * Read from the revision itself, which never changes once saved; this runs
+   * only on the rare path of an outdated copy.
+   */
+  protected function wasPublishedIn(int $revision_id, ContentEntityInterface $entity): bool {
+    $storage = $this->entityTypeManager->getStorage($entity->getEntityTypeId());
+    if (!$storage instanceof RevisionableStorageInterface) {
+      return FALSE;
+    }
+    $revision = $storage->loadRevision($revision_id);
+    if (!$revision instanceof ContentEntityInterface) {
+      return FALSE;
+    }
+    $translation = $entity->isDefaultTranslation() ? $revision->getUntranslated() : ($revision->hasTranslation($entity->language()->getId()) ? $revision->getTranslation($entity->language()->getId()) : NULL);
+    return $translation instanceof EntityPublishedInterface && $translation->isPublished();
   }
 
   /**
