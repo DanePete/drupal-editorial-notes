@@ -7,6 +7,7 @@ namespace Drupal\Tests\editorial_notes\FunctionalJavascript;
 use Behat\Mink\Driver\Selenium2Driver;
 use Behat\Mink\Element\NodeElement;
 use Drupal\FunctionalJavascriptTests\WebDriverTestBase;
+use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Test\AssertMailTrait;
 use Drupal\Tests\editorial_notes\Traits\EditorialNotesTestTrait;
 use Drupal\user\UserInterface;
@@ -256,6 +257,34 @@ JS);
   return el.tagName.toLowerCase() + (el.className ? '.' + String(el.className).split(' ').join('.') : '');
 })()
 JS);
+  }
+
+  /**
+   * {@inheritdoc}
+   *
+   * Switching to another user signs the browser out without core's logout
+   * form; see signOutBrowser().
+   */
+  protected function drupalLogin(AccountInterface $account): void {
+    if ($this->loggedInUser) {
+      $this->signOutBrowser();
+    }
+    parent::drupalLogin($account);
+  }
+
+  /**
+   * Signs the browser out at once, without a race.
+   *
+   * Core's drupalLogout() submits the logout confirmation and then looks for
+   * the login form, but WebDriver does not wait for that submission to finish
+   * navigating; on a busy machine the check reads the old page and fails.
+   * Forgetting the session cookie signs the browser out the moment WebDriver
+   * returns, and the test cookies Drupal sets for the test site stay.
+   */
+  protected function signOutBrowser(): void {
+    $name = \Drupal::service('session_configuration')->getOptions(\Drupal::request())['name'];
+    $this->getSession()->setCookie($name, NULL);
+    $this->drupalResetSession();
   }
 
   /**
