@@ -16,19 +16,23 @@ declare(strict_types=1);
 /**
  * @defgroup editorial_notes_events Editorial Notes events
  * @{
- * Events fired after a note changes.
+ * Events fired when a note changes.
  *
- * All of them are dispatched after the change is saved, so a subscriber sees
- * the stored state and cannot veto it. Their names are constants on
+ * They are dispatched after the change is saved, so a subscriber sees the
+ * stored state and cannot veto it; the two delete events fire just before,
+ * so what is being deleted can still be read. Their names are constants on
  * \Drupal\editorial_notes\Event\EditorialNotesEvents:
  *
- * - THREAD_CREATE, THREAD_RESOLVE, THREAD_REOPEN, THREAD_DELETE: a
- *   \Drupal\editorial_notes\Event\NoteThreadEvent, with the note and the
+ * - THREAD_CREATE, THREAD_RESOLVE, THREAD_REOPEN, THREAD_MOVE, THREAD_DELETE:
+ *   a \Drupal\editorial_notes\Event\NoteThreadEvent, with the note and the
  *   account that acted. THREAD_DELETE fires just before the note is deleted,
- *   so the note and its messages can still be read.
- * - MESSAGE_CREATE: a \Drupal\editorial_notes\Event\NoteMessageEvent, with
- *   the message, its note, the author, the people it mentions (only those
- *   who can see the note) and whether it is the note's first message.
+ *   with its messages, which fire no events of their own.
+ * - MESSAGE_CREATE, MESSAGE_UPDATE, MESSAGE_DELETE: a
+ *   \Drupal\editorial_notes\Event\NoteMessageEvent, with the message, its
+ *   note, the account, the people it mentions (only those who can see the
+ *   note: all of them for a new message, those an edit added, none for a
+ *   deletion) and whether it is the note's first message. MESSAGE_DELETE
+ *   fires just before a reply is deleted.
  *
  * An example subscriber that posts every mention to a chat service. The
  * module's own email goes out regardless; this is additional.

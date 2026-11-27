@@ -10,7 +10,7 @@ use Drupal\editorial_notes\NoteMessageInterface;
 use Drupal\editorial_notes\NoteThreadInterface;
 
 /**
- * A message was posted to a note.
+ * A message of a note was posted, edited or is about to be deleted.
  */
 class NoteMessageEvent extends Event {
 
@@ -22,11 +22,12 @@ class NoteMessageEvent extends Event {
    * @param \Drupal\editorial_notes\NoteThreadInterface $thread
    *   The note it belongs to.
    * @param \Drupal\Core\Session\AccountInterface $account
-   *   Who posted it.
+   *   Who posted, edited or is deleting it.
    * @param \Drupal\user\UserInterface[] $mentioned
-   *   The people the message mentions who can see the note.
+   *   The people the message mentions who can see the note: all of them when
+   *   it is posted, the ones an edit added, none when it is deleted.
    * @param bool $isFirst
-   *   TRUE for the message that started the note, FALSE for a reply.
+   *   TRUE for the message that started the note, FALSE otherwise.
    */
   public function __construct(
     public readonly NoteMessageInterface $message,

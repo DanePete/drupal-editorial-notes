@@ -5,7 +5,6 @@ declare(strict_types=1);
 // cspell:ignore שלום
 namespace Drupal\Tests\editorial_notes\Kernel;
 
-use Drupal\Core\Test\AssertMailTrait;
 use Drupal\editorial_notes\Anchor;
 use Drupal\editorial_notes\Event\EditorialNotesEvents;
 use Drupal\editorial_notes\Event\NoteMessageEvent;
@@ -25,8 +24,6 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 #[Group('editorial_notes')]
 #[RunTestsInSeparateProcesses]
 class NoteManagerTest extends EditorialNotesKernelTestBase {
-
-  use AssertMailTrait;
 
   /**
    * Events seen, as [name, event].
@@ -273,6 +270,46 @@ class NoteManagerTest extends EditorialNotesKernelTestBase {
       $lost->uuid() => ['field' => 'body', 'delta' => 0, 'anchor' => ['exact' => '']],
     ]));
     $this->assertSame(0, $this->manager()->applyAnchors($node, 'not an array'));
+
+    // A delta the field cannot have is skipped, not left for the database to
+    // refuse after the content is saved.
+    $anchor = ['exact' => 'brown fox', 'prefix' => '', 'suffix' => '', 'start' => 16, 'end' => 25];
+    foreach ([1, 5000000000, -1] as $delta) {
+      $this->assertSame(0, $this->manager()->applyAnchors($node, [
+        $kept->uuid() => ['field' => 'body', 'delta' => $delta, 'anchor' => $anchor],
+      ]), "Delta $delta");
+    }
+    $this->assertSame(0, $this->mustReload($kept)->getDelta());
+  }
+
+  /**
+   * Editing, deleting and moving fire events, for audit trails.
+   */
+  public function testEvents(): void {
+    $node = $this->createArticle();
+    $thread = $this->startNote($node, 'brown fox', $this->editor);
+    $reply = $this->manager()->addReply($thread, 'A reply', [], $this->editor);
+    $fired = [];
+    $dispatcher = $this->container->get('event_dispatcher');
+    $names = [
+      EditorialNotesEvents::MESSAGE_UPDATE,
+      EditorialNotesEvents::MESSAGE_DELETE,
+      EditorialNotesEvents::THREAD_MOVE,
+    ];
+    foreach ($names as $name) {
+      $dispatcher->addListener($name, function (NoteMessageEvent|NoteThreadEvent $event) use ($name, &$fired): void {
+        $id = $event instanceof NoteMessageEvent ? $event->message->id() : $event->thread->id();
+        $fired[] = [$name, (int) $id];
+      });
+    }
+    $this->manager()->editMessage($reply, 'An edited reply', [], $this->editor);
+    $this->manager()->moveThread($thread, $node, 'body', 0, new Anchor('lazy dog'), $this->editor);
+    $this->manager()->deleteMessage($reply, $this->editor);
+    $this->assertSame([
+      [EditorialNotesEvents::MESSAGE_UPDATE, (int) $reply->id()],
+      [EditorialNotesEvents::THREAD_MOVE, (int) $thread->id()],
+      [EditorialNotesEvents::MESSAGE_DELETE, (int) $reply->id()],
+    ], $fired);
   }
 
   /**

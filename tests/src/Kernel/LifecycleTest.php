@@ -94,7 +94,8 @@ class LifecycleTest extends EditorialNotesKernelTestBase {
 
     FieldStorageConfig::loadByName('node', 'field_summary')?->delete();
     $queue = $this->container->get('queue')->get(FieldNotesPurge::QUEUE);
-    $this->assertSame(1, $queue->numberOfItems());
+    // One for the field leaving the article bundle, one for the storage.
+    $this->assertSame(2, $queue->numberOfItems());
     // Pretend the field was re-created and noted before cron ran.
     $later = $this->container->get('entity_type.manager')->getStorage('editorial_note_thread')->create([
       'uid' => $this->editor->id(),

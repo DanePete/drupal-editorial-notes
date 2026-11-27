@@ -15,6 +15,7 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\editorial_notes\Access\HostAccessCheck;
 use Drupal\editorial_notes\Anchor;
 use Drupal\editorial_notes\Exception\NoteValidationException;
+use Drupal\editorial_notes\JsonInput;
 use Drupal\editorial_notes\MentionFinder;
 use Drupal\editorial_notes\NoteHosts;
 use Drupal\editorial_notes\NoteManager;
@@ -63,15 +64,17 @@ class NotesApiController implements ContainerInjectionInterface {
 
   /**
    * Lists the notes on a translation: all open ones, or a page of resolved.
+   *
+   * Only notes on fields the person can see are listed or counted.
    */
   public function threads(Request $request, RouteMatchInterface $route_match): JsonResponse {
     $host = $this->host($route_match);
     $resolved = $request->query->get('status') === 'resolved';
     $offset = max(0, $request->query->getInt('offset'));
-    $threads = $this->manager->loadThreads($host, $resolved, $offset);
+    $threads = $this->manager->loadThreads($host, $resolved, $offset, $this->currentUser);
     $counts = [
-      'open' => $this->manager->countThreads($host, FALSE),
-      'resolved' => $this->manager->countThreads($host, TRUE),
+      'open' => $this->manager->countThreads($host, FALSE, $this->currentUser),
+      'resolved' => $this->manager->countThreads($host, TRUE, $this->currentUser),
     ];
     $next = NULL;
     if ($resolved && $offset + count($threads) < $counts['resolved']) {
@@ -105,12 +108,19 @@ class NotesApiController implements ContainerInjectionInterface {
   }
 
   /**
-   * Suggests people to mention.
+   * Suggests people to mention in a note on one field.
+   *
+   * Only people who can see that field are suggested, so the request names
+   * it; the person asking must be able to see it too.
    */
   public function mentions(Request $request, RouteMatchInterface $route_match): JsonResponse {
     $host = $this->host($route_match);
+    $field = $request->query->get('field');
+    if (!is_string($field) || !$this->hosts->fieldAccess($host, $field, $this->currentUser)->isAllowed()) {
+      return $this->json(['message' => (string) $this->t('Notes cannot be added to this field.')], 422);
+    }
     return $this->json([
-      'suggestions' => $this->mentions->suggest($host, (string) $request->query->get('q', ''), $this->currentUser),
+      'suggestions' => $this->mentions->suggest($host, $field, (string) $request->query->get('q', ''), $this->currentUser),
     ]);
   }
 
@@ -268,7 +278,7 @@ class NotesApiController implements ContainerInjectionInterface {
       throw new NoteValidationException(new TranslatableMarkup('The request is too large.'));
     }
     try {
-      $data = json_decode($content, TRUE, 16, JSON_THROW_ON_ERROR);
+      $data = JsonInput::decode($content, 16);
     }
     catch (\JsonException) {
       throw new NoteValidationException(new TranslatableMarkup('The request could not be read.'));

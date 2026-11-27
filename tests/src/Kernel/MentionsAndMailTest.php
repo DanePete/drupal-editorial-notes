@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\editorial_notes\Kernel;
 
-use Drupal\Core\Test\AssertMailTrait;
+use Drupal\Core\Cache\Cache;
+use Drupal\editorial_notes\MentionDirectory;
 use Drupal\editorial_notes\MentionFinder;
 use Drupal\editorial_notes\Notifier;
+use Drupal\editorial_notes_test\Hook\TestHooks;
+use Drupal\editorial_notes_test\Plugin\Mail\FailingMail;
 use Drupal\user\Entity\Role;
 use Drupal\user\RoleInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -17,12 +20,27 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  * Tests who can be mentioned, and who is emailed.
  */
 #[CoversClass(MentionFinder::class)]
+#[CoversClass(MentionDirectory::class)]
 #[CoversClass(Notifier::class)]
 #[Group('editorial_notes')]
 #[RunTestsInSeparateProcesses]
 class MentionsAndMailTest extends EditorialNotesKernelTestBase {
 
-  use AssertMailTrait;
+  /**
+   * {@inheritdoc}
+   */
+  protected static $modules = [
+    'system',
+    'user',
+    'field',
+    'filter',
+    'text',
+    'editor',
+    'ckeditor5',
+    'node',
+    'editorial_notes',
+    'editorial_notes_test',
+  ];
 
   /**
    * Only active people who can see the note are suggested.
@@ -37,7 +55,7 @@ class MentionsAndMailTest extends EditorialNotesKernelTestBase {
     $odd->setUsername('<b>northwind</b> & co')->save();
     $finder = $this->container->get('editorial_notes.mentions');
 
-    $names = array_column($finder->suggest($node, '', $this->editor), 'name');
+    $names = array_column($finder->suggest($node, 'body', '', $this->editor), 'name');
     $this->assertContains('northwind_reviewer', $names);
     $this->assertContains('<b>northwind</b> & co', $names);
     $this->assertNotContains('acme_editor', $names, 'Nobody is suggested to themselves.');
@@ -45,14 +63,57 @@ class MentionsAndMailTest extends EditorialNotesKernelTestBase {
     $this->assertNotContains('reader', $names, 'People who cannot edit the content are not suggested.');
     $this->assertNotContains('northwind_blocked', $names, 'Blocked accounts are not suggested.');
 
-    $suggestions = $finder->suggest($node, 'northwind', $this->editor);
-    $this->assertSame(['<b>northwind</b> & co', 'northwind_reviewer'], array_column($suggestions, 'name'));
-    $this->assertSame('&lt;b&gt;northwind&lt;/b&gt; &amp; co', $suggestions[0]['label'], 'Labels are HTML-escaped.');
-    $this->assertSame((int) $odd->id(), $suggestions[0]['uid']);
+    // Names that start with the search, or have a word that does, come first.
+    $suggestions = $finder->suggest($node, 'body', 'NorthWind', $this->editor);
+    $this->assertSame(['northwind_reviewer', '<b>northwind</b> & co'], array_column($suggestions, 'name'));
+    $this->assertSame('&lt;b&gt;northwind&lt;/b&gt; &amp; co', $suggestions[1]['label'], 'Labels are HTML-escaped.');
+    $this->assertSame((int) $odd->id(), $suggestions[1]['uid']);
 
-    // LIKE wildcards in the search are taken literally.
-    $this->assertSame([], $finder->suggest($node, '%', $this->editor));
-    $this->assertSame([], $finder->suggest($node, 'nobody-matches', $this->editor));
+    // Wildcards in the search are taken literally.
+    $this->assertSame([], $finder->suggest($node, 'body', '%', $this->editor));
+    $this->assertSame([], $finder->suggest($node, 'body', 'nobody-matches', $this->editor));
+  }
+
+  /**
+   * Suggestions match the name people see, never the login or the email.
+   */
+  public function testSuggestionsUseDisplayNames(): void {
+    $node = $this->createArticle();
+    // A real-name module shows the reviewer by name; saving the account, as
+    // such modules do, refreshes the directory.
+    $this->container->get('state')->set(TestHooks::DISPLAY_NAMES, [(int) $this->reviewer->id() => 'Jane Doe']);
+    Cache::invalidateTags(['user_list']);
+    $finder = $this->container->get('editorial_notes.mentions');
+
+    $jane = $finder->suggest($node, 'body', 'jane', $this->editor);
+    $this->assertSame(['Jane Doe'], array_column($jane, 'name'));
+    $this->assertSame([(int) $this->reviewer->id()], array_column($finder->suggest($node, 'body', 'doe', $this->editor), 'uid'), 'Any word of the name matches.');
+    $this->assertSame([], $finder->suggest($node, 'body', 'northwind_rev', $this->editor), 'The login name is not searched.');
+    $this->assertSame([], $finder->suggest($node, 'body', 'example.test', $this->editor), 'Email addresses are not searched.');
+    $this->assertSame([], $finder->suggest($node, 'body', 'reviewer@', $this->editor));
+
+    // The parser reads the display name too.
+    $mentioned = $finder->filter($node, [(int) $this->reviewer->id()], 'Over to @Jane Doe', $this->editor, 'body');
+    $this->assertSame([(int) $this->reviewer->id()], array_keys($mentioned));
+  }
+
+  /**
+   * Only people who can see the note's field are suggested or mentioned.
+   */
+  public function testMentionsRespectFieldAccess(): void {
+    $node = $this->createArticle();
+    $finder = $this->container->get('editorial_notes.mentions');
+    $reviewer = (int) $this->reviewer->id();
+    $this->assertSame([$reviewer], array_column($finder->suggest($node, 'body', 'northwind_reviewer', $this->editor), 'uid'));
+
+    $this->container->get('state')->set(TestHooks::FIELD_ACCESS, ['body' => ['view' => [$reviewer]]]);
+    $this->assertSame([], $finder->suggest($node, 'body', 'northwind_reviewer', $this->editor));
+    $this->assertSame([], $finder->filter($node, [$reviewer], '@northwind_reviewer look', $this->editor, 'body'));
+
+    // A thread on the field mentions nobody who cannot see it, and emails
+    // nobody about it.
+    $this->startNote($node, 'quick', $this->editor, '@northwind_reviewer look', [$reviewer]);
+    $this->assertSame([], $this->getMails());
   }
 
   /**
@@ -64,7 +125,7 @@ class MentionsAndMailTest extends EditorialNotesKernelTestBase {
     assert($role instanceof RoleInterface);
     $role->grantPermission('access editorial notes')->grantPermission('edit any article content')->grantPermission('access content')->save();
     $everyone = $this->createUser([], 'northwind_everyone');
-    $names = array_column($this->container->get('editorial_notes.mentions')->suggest($node, 'northwind', $this->editor), 'name');
+    $names = array_column($this->container->get('editorial_notes.mentions')->suggest($node, 'body', 'northwind', $this->editor), 'name');
     $this->assertContains('northwind_everyone', $names);
     $this->assertNotNull($everyone->id());
   }
@@ -79,7 +140,7 @@ class MentionsAndMailTest extends EditorialNotesKernelTestBase {
     $body = 'Over to @northwind_reviewer and @plain_editor and @acme_editor';
 
     $sent = [$reviewer, (int) $this->noNotes->id(), (int) $this->editor->id(), '7', NULL, -1];
-    $mentioned = $finder->filter($node, $sent, $body, $this->editor);
+    $mentioned = $finder->filter($node, $sent, $body, $this->editor, 'body');
     $this->assertSame([$reviewer], array_keys($mentioned));
     $this->assertSame([], $finder->filter($node, [$reviewer], 'No name here', $this->editor));
     $this->assertSame([], $finder->filter($node, 'not a list', $body, $this->editor));
@@ -102,6 +163,48 @@ class MentionsAndMailTest extends EditorialNotesKernelTestBase {
     $this->assertStringContainsString('Quoted text: "brown fox"', $mail['body']);
     $this->assertStringContainsString("@northwind_reviewer can you check <this>?\nSecond line", $mail['body']);
     $this->assertStringContainsString('/node/' . $node->id() . '/edit#editorial-note-' . $thread->uuid(), $mail['body']);
+  }
+
+  /**
+   * The subject is made plain text once, so a title keeps what it says.
+   */
+  public function testSubjectKeepsTitleCharacters(): void {
+    $node = $this->createArticle('<p>The quick brown fox.</p>', ['title' => 'Use <b> & write &amp; in HTML']);
+    $this->startNote($node, 'brown fox', $this->editor, '@northwind_reviewer see', [(int) $this->reviewer->id()]);
+    $this->assertSame('acme_editor mentioned you in a note on "Use <b> & write &amp; in HTML"', $this->getMails()[0]['subject']);
+  }
+
+  /**
+   * Mail goes out after the response, and a failure stays out of the way.
+   */
+  public function testMailFailureLeavesNoMessage(): void {
+    $node = $this->createArticle();
+    $notifier = $this->container->get('editorial_notes.notifier');
+    $this->startNote($node, 'quick', $this->editor, '@northwind_reviewer look', [(int) $this->reviewer->id()]);
+    $this->assertSame(1, $notifier->pendingCount(), 'The email waits for the response to be sent.');
+    $this->assertSame([], $this->container->get('state')->get('system.test_mail_collector', []));
+    $this->assertCount(1, $this->getMails());
+    $this->assertSame(0, $notifier->pendingCount());
+
+    $this->config('system.mail')->set('interface.editorial_notes', 'editorial_notes_test_failing')->save();
+    $state = $this->container->get('state');
+    $messenger = $this->container->get('messenger');
+
+    // A mail system that reports failure: logged, and no message for the
+    // editor's next page.
+    $thread = $this->startNote($node, 'brown', $this->editor, '@northwind_reviewer look', [(int) $this->reviewer->id()]);
+    $this->assertSame(0, $notifier->flush());
+    $this->assertSame(1, $state->get(FailingMail::ATTEMPTS));
+    $this->assertSame([], $messenger->messagesByType('error'));
+
+    // One that throws: the request is not failed, and the next email still
+    // goes.
+    $state->set(FailingMail::THROW, TRUE);
+    $this->manager()->addReply($thread, '@northwind_reviewer again', [(int) $this->reviewer->id()], $this->editor);
+    $this->manager()->addReply($thread, '@northwind_reviewer and again', [(int) $this->reviewer->id()], $this->editor);
+    $this->assertSame(0, $notifier->flush());
+    $this->assertSame(3, $state->get(FailingMail::ATTEMPTS));
+    $this->assertSame([], $messenger->messagesByType('error'));
   }
 
   /**
@@ -129,6 +232,14 @@ class MentionsAndMailTest extends EditorialNotesKernelTestBase {
     $this->reviewer->removeRole($this->reviewer->getRoles(TRUE)[0])->save();
     $this->manager()->addReply($thread, 'Last word', [], $this->editor);
     $this->assertSame(['third@example.test'], array_column($this->getMails(), 'to'));
+
+    // Nor is one who can no longer see the field the note is on: the email
+    // quotes it.
+    $this->container->get('state')->set('system.test_mail_collector', []);
+    $this->container->get('state')->set(TestHooks::FIELD_ACCESS, ['body' => ['view' => [(int) $third->id()]]]);
+    $this->manager()->addReply($thread, 'After the restriction', [], $this->editor);
+    $this->assertSame([], $this->getMails());
+    $this->container->get('state')->set(TestHooks::FIELD_ACCESS, []);
 
     // Off means off.
     $this->container->get('state')->set('system.test_mail_collector', []);

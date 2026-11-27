@@ -1,0 +1,24 @@
+<?php
+
+/**
+ * @file
+ * Procedural hooks for modules that call them by function name.
+ */
+
+declare(strict_types=1);
+
+use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Hook\Attribute\LegacyHook;
+use Drupal\editorial_notes\Hook\PublishGateHooks;
+
+/**
+ * Implements hook_scheduler_publishing_allowed().
+ *
+ * Scheduler finds the modules implementing its hooks and then calls
+ * "{module}_scheduler_publishing_allowed" by name, so this function has to
+ * exist alongside the attribute-based implementation it hands over to.
+ */
+#[LegacyHook]
+function editorial_notes_scheduler_publishing_allowed(EntityInterface $entity): ?bool {
+  return \Drupal::service(PublishGateHooks::class)->schedulerPublishingAllowed($entity);
+}

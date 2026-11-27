@@ -239,7 +239,8 @@ display:
         options:
           perm: 'view editorial notes overview'
       cache:
-        type: tag
+        type: none
+        options: {  }
       empty:
         area_text_custom:
           id: area_text_custom
@@ -467,11 +468,12 @@ display:
       show_admin_links: false
       display_extenders: {  }
     cache_metadata:
-      max-age: -1
+      max-age: 0
       contexts:
         - 'languages:language_interface'
         - url
         - url.query_args
+        - user
         - user.permissions
       tags: {  }
   page_1:
@@ -491,10 +493,11 @@ display:
         parent: ''
         context: '0'
     cache_metadata:
-      max-age: -1
+      max-age: 0
       contexts:
         - 'languages:language_interface'
         - url
         - url.query_args
+        - user
         - user.permissions
       tags: {  }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\editorial_notes\Kernel;
 
 use Drupal\Core\Session\AccountInterface;
+use Drupal\Core\Test\AssertMailTrait;
 use Drupal\editorial_notes\NoteManager;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\Tests\editorial_notes\Traits\EditorialNotesTestTrait;
@@ -17,6 +18,9 @@ use Drupal\user\UserInterface;
  */
 abstract class EditorialNotesKernelTestBase extends KernelTestBase {
 
+  use AssertMailTrait {
+    getMails as protected collectedMails;
+  }
   use ContentTypeCreationTrait;
   use EditorialNotesTestTrait;
   use UserCreationTrait;
@@ -86,6 +90,23 @@ abstract class EditorialNotesKernelTestBase extends KernelTestBase {
    */
   protected function manager(): NoteManager {
     return $this->container->get('editorial_notes.manager');
+  }
+
+  /**
+   * Returns the emails sent, sending the queued note emails first.
+   *
+   * Note emails go out once the response is sent; a kernel test has no
+   * response, so they are sent here.
+   *
+   * @param array<string, mixed> $filter
+   *   Keys and values the emails must have.
+   *
+   * @return array<int, array<string, mixed>>
+   *   The emails.
+   */
+  protected function getMails(array $filter = []): array {
+    $this->container->get('editorial_notes.notifier')->flush();
+    return $this->collectedMails($filter);
   }
 
   /**

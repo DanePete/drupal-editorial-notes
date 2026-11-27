@@ -1,0 +1,7 @@
+name: 'Editorial Notes test'
+type: module
+description: 'Field access, display names and a failing mail plugin for testing Editorial Notes.'
+package: Testing
+hidden: true
+dependencies:
+  - editorial_notes:editorial_notes

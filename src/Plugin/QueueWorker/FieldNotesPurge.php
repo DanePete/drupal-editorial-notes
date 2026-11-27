@@ -10,6 +10,7 @@ use Drupal\Core\Queue\Attribute\QueueWorker;
 use Drupal\Core\Queue\QueueFactory;
 use Drupal\Core\Queue\QueueWorkerBase;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\editorial_notes\NoteThreadInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
@@ -80,11 +81,20 @@ class FieldNotesPurge extends QueueWorkerBase implements ContainerFactoryPluginI
 
   /**
    * {@inheritdoc}
+   *
+   * An item names a deleted field storage (entity type and field name), or a
+   * field removed from one bundle (with "bundle"), whose notes on that
+   * bundle's content go while the field lives on elsewhere.
    */
   public function processItem($data): void {
     if (!is_array($data) || !is_string($data['entity_type'] ?? NULL) || !is_string($data['field_name'] ?? NULL) || !is_int($data['before'] ?? NULL)) {
       return;
     }
+    $bundle = $data['bundle'] ?? NULL;
+    if ($bundle !== NULL && !is_string($bundle)) {
+      return;
+    }
+    $after = is_int($data['after'] ?? NULL) ? $data['after'] : 0;
     $storage = $this->entityTypeManager->getStorage('editorial_note_thread');
     $ids = $storage->getQuery()
       ->accessCheck(FALSE)
@@ -92,14 +102,53 @@ class FieldNotesPurge extends QueueWorkerBase implements ContainerFactoryPluginI
       ->condition('field_name', $data['field_name'])
       // A field re-created under the same name keeps the notes made since.
       ->condition('created', $data['before'], '<=')
+      ->condition('id', $after, '>')
+      ->sort('id')
       ->range(0, self::CHUNK)
       ->execute();
-    if ($ids) {
-      $storage->delete($storage->loadMultiple($ids));
+    if (!$ids) {
+      return;
+    }
+    $threads = $storage->loadMultiple($ids);
+    if ($bundle !== NULL) {
+      $threads = $this->onBundle($threads, $data['entity_type'], $bundle);
+    }
+    if ($threads) {
+      $storage->delete($threads);
     }
     if (count($ids) === self::CHUNK) {
-      $this->queueFactory->get(self::QUEUE)->createItem($data);
+      $this->queueFactory->get(self::QUEUE)->createItem(['after' => (int) max($ids)] + $data);
     }
+  }
+
+  /**
+   * Keeps the notes whose content is of one bundle.
+   *
+   * @param \Drupal\Core\Entity\EntityInterface[] $threads
+   *   Notes on one entity type.
+   * @param string $entity_type_id
+   *   The entity type.
+   * @param string $bundle
+   *   The bundle.
+   *
+   * @return \Drupal\Core\Entity\EntityInterface[]
+   *   The notes on content of that bundle.
+   */
+  protected function onBundle(array $threads, string $entity_type_id, string $bundle): array {
+    $host_ids = [];
+    foreach ($threads as $thread) {
+      if ($thread instanceof NoteThreadInterface) {
+        $host_ids[] = $thread->getHostEntityId();
+      }
+    }
+    if (!$this->entityTypeManager->hasDefinition($entity_type_id)) {
+      return [];
+    }
+    $hosts = $this->entityTypeManager->getStorage($entity_type_id)->loadMultiple(array_unique($host_ids));
+    return array_filter($threads, static function ($thread) use ($hosts, $bundle): bool {
+      $host = $thread instanceof NoteThreadInterface ? ($hosts[$thread->getHostEntityId()] ?? NULL) : NULL;
+      return $host !== NULL && $host->bundle() === $bundle;
+    });
   }
 
 }

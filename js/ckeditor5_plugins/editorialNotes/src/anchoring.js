@@ -20,7 +20,7 @@
 // cspell:ignore rootelement
 
 /**
- * How much text before and after a quote is kept as context.
+ * How many characters (code points) before and after a quote are kept.
  */
 export const CONTEXT_LENGTH = 32;
 
@@ -237,7 +237,110 @@ export function trimOffsets(text, start, end) {
 }
 
 /**
+ * Whether a UTF-16 code unit is the first half of a surrogate pair.
+ *
+ * @param {string} text
+ *   The text.
+ * @param {number} index
+ *   The index of the unit.
+ *
+ * @return {boolean}
+ *   TRUE for a high surrogate.
+ */
+function isHighSurrogate(text, index) {
+  const code = text.charCodeAt(index);
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+/**
+ * Whether a UTF-16 code unit is the second half of a surrogate pair.
+ *
+ * @param {string} text
+ *   The text.
+ * @param {number} index
+ *   The index of the unit.
+ *
+ * @return {boolean}
+ *   TRUE for a low surrogate.
+ */
+function isLowSurrogate(text, index) {
+  const code = text.charCodeAt(index);
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+/**
+ * Whether an offset falls between the two halves of a surrogate pair.
+ *
+ * @param {string} text
+ *   The text.
+ * @param {number} offset
+ *   The offset, in UTF-16 code units.
+ *
+ * @return {boolean}
+ *   TRUE when cutting there would split a character.
+ */
+export function splitsCharacter(text, offset) {
+  return (
+    offset > 0 &&
+    offset < text.length &&
+    isHighSurrogate(text, offset - 1) &&
+    isLowSurrogate(text, offset)
+  );
+}
+
+/**
+ * Moves an offset back a number of characters, never into a character.
+ *
+ * Characters are code points: an emoji, or a letter of an astral-plane
+ * script such as Adlam, Osage or CJK Extension B, is two UTF-16 units and
+ * counts as one.
+ *
+ * @param {string} text
+ *   The text.
+ * @param {number} offset
+ *   Where to start, in UTF-16 code units.
+ * @param {number} count
+ *   How many characters to go back.
+ *
+ * @return {number}
+ *   The new offset.
+ */
+export function backByCharacters(text, offset, count) {
+  let at = offset;
+  for (let i = 0; i < count && at > 0; i += 1) {
+    at -= splitsCharacter(text, at - 1) ? 2 : 1;
+  }
+  return Math.max(0, at);
+}
+
+/**
+ * Moves an offset forward a number of characters, never into a character.
+ *
+ * @param {string} text
+ *   The text.
+ * @param {number} offset
+ *   Where to start, in UTF-16 code units.
+ * @param {number} count
+ *   How many characters to go forward.
+ *
+ * @return {number}
+ *   The new offset.
+ */
+export function forwardByCharacters(text, offset, count) {
+  let at = offset;
+  for (let i = 0; i < count && at < text.length; i += 1) {
+    at += splitsCharacter(text, at + 1) ? 2 : 1;
+  }
+  return Math.min(text.length, at);
+}
+
+/**
  * Describes the passage between two offsets as an anchor.
+ *
+ * The quote and its context never start or end inside a character: offsets
+ * that would split a surrogate pair are widened to take the whole character,
+ * and the context is counted in characters, the unit the server measures it
+ * in. Half a pair would be unreadable text that a server can reject.
  *
  * @param {string} text
  *   The projected text.
@@ -250,12 +353,14 @@ export function trimOffsets(text, start, end) {
  *   The anchor the server stores.
  */
 export function anchorFor(text, start, end) {
+  const from = splitsCharacter(text, start) ? start - 1 : start;
+  const to = splitsCharacter(text, end) ? end + 1 : end;
   return {
-    exact: text.slice(start, end),
-    prefix: text.slice(Math.max(0, start - CONTEXT_LENGTH), start),
-    suffix: text.slice(end, end + CONTEXT_LENGTH),
-    start,
-    end,
+    exact: text.slice(from, to),
+    prefix: text.slice(backByCharacters(text, from, CONTEXT_LENGTH), from),
+    suffix: text.slice(to, forwardByCharacters(text, to, CONTEXT_LENGTH)),
+    start: from,
+    end: to,
   };
 }
 

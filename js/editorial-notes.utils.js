@@ -131,24 +131,77 @@
   }
 
   /**
+   * Splits text into the characters a reader sees.
+   *
+   * Cutting by UTF-16 unit would split an emoji, or a character of an
+   * astral-plane script such as Adlam or Osage, into half a surrogate pair;
+   * cutting by grapheme also keeps flags, skin tones and combining accents
+   * whole.
+   *
+   * @param {string} text
+   *   The text.
+   *
+   * @return {string[]}
+   *   Its graphemes, or its code points where the browser cannot segment.
+   */
+  function graphemes(text) {
+    if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+      return Array.from(
+        new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(
+          text,
+        ),
+        (part) => part.segment,
+      );
+    }
+    return Array.from(text);
+  }
+
+  /**
    * Shortens a quote for display.
    *
    * @param {string} text
    *   The quote.
    * @param {number} max
-   *   The most characters.
+   *   The most characters, counted as a reader would.
    *
    * @return {string}
    *   The quote with whitespace collapsed, cut at a word with an ellipsis.
    */
   function shorten(text, max) {
-    const flat = String(text).replace(/\s+/g, ' ').replace(/￼/g, '').trim();
-    if (flat.length <= max) {
+    const flat = String(text)
+      .replace(/\s+/g, ' ')
+      .replace(/\uFFFC/g, '')
+      .trim();
+    const parts = graphemes(flat);
+    if (parts.length <= max) {
       return flat;
     }
-    const cut = flat.slice(0, max);
+    const cut = parts.slice(0, max).join('');
     const space = cut.lastIndexOf(' ');
-    return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trim()}…`;
+    return `${(space > cut.length * 0.6 ? cut.slice(0, space) : cut).trim()}…`;
+  }
+
+  /**
+   * Turns a translated string back into plain text.
+   *
+   * Drupal.t() HTML-escapes its "@" placeholders, which is right for markup
+   * and for Drupal.announce(). Text nodes and attributes take plain text, so
+   * there the escaping would show: "O&#39;Brien". This undoes exactly what
+   * Drupal.checkPlain() does, and nothing else.
+   *
+   * @param {string} text
+   *   The output of Drupal.t() or Drupal.formatPlural().
+   *
+   * @return {string}
+   *   The same text, unescaped, for a text node or an attribute only.
+   */
+  function plain(text) {
+    return String(text)
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&');
   }
 
   /**
@@ -248,7 +301,9 @@
     el,
     button,
     formatDate,
+    graphemes,
     shorten,
+    plain,
     renderBody,
     scrollWithin,
     notesError,

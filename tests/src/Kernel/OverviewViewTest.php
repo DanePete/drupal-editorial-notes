@@ -8,6 +8,7 @@ use Drupal\editorial_notes\Plugin\views\field\HostEntity;
 use Drupal\editorial_notes\Plugin\views\field\HostFieldLabel;
 use Drupal\editorial_notes\Plugin\views\field\ReplyCount;
 use Drupal\editorial_notes\Views\NoteThreadViewsData;
+use Drupal\editorial_notes_test\Hook\TestHooks;
 use Drupal\views\Views;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -27,7 +28,7 @@ class OverviewViewTest extends EditorialNotesKernelTestBase {
   /**
    * {@inheritdoc}
    */
-  protected static $modules = ['views'];
+  protected static $modules = ['views', 'editorial_notes_test'];
 
   /**
    * {@inheritdoc}
@@ -72,13 +73,18 @@ class OverviewViewTest extends EditorialNotesKernelTestBase {
     $output = $this->renderOverview();
     $this->assertStringContainsString('/admin/content/editorial-notes/' . $first->id() . '/delete', $output);
 
-    // Content the viewer cannot edit is listed, without a link into it.
-    $this->actAs($this->createUser(['view editorial notes overview'], 'outsider'));
+    // Content the viewer can see but not edit is listed, without a link
+    // into it; content they cannot see at all is not listed.
+    $this->actAs($this->createUser(['view editorial notes overview', 'access content'], 'outsider'));
     $output = $this->renderOverview();
     $this->assertStringContainsString('Acme &lt;launch&gt;', $output);
     $this->assertStringNotContainsString('/node/' . $node->id() . '/edit', $output);
+    $this->actAs($this->createUser(['view editorial notes overview'], 'stranger'));
+    $output = $this->renderOverview();
+    $this->assertStringNotContainsString('Acme &lt;launch&gt;', $output);
+    $this->assertStringNotContainsString('quick', $output);
 
-    // Notes whose content is gone say so.
+    // Notes whose content is gone say so, to administrators.
     $node->delete();
     $orphan = $this->container->get('entity_type.manager')->getStorage('editorial_note_thread')->create([
       'uid' => $this->editor->id(),
@@ -90,8 +96,44 @@ class OverviewViewTest extends EditorialNotesKernelTestBase {
     ]);
     $orphan->save();
     $output = $this->renderOverview();
+    $this->assertStringNotContainsString('orphaned words', $output, 'Only administrators see orphans.');
+    $this->actAs($this->createUser(['view editorial notes overview', 'administer editorial notes'], 'second_admin'));
+    $output = $this->renderOverview();
     $this->assertStringContainsString('orphaned words', $output);
     $this->assertStringContainsString('Deleted content', $output);
+  }
+
+  /**
+   * The overview shows nothing of notes the viewer may not see.
+   */
+  public function testOverviewRespectsAccess(): void {
+    $this->addTextField();
+    $node = $this->createArticle('<p>The quick brown fox.</p>', [
+      'title' => 'Acme filing',
+      'field_legal' => ['value' => '<p>Settlement is 4.2 million.</p>', 'format' => 'notes_html'],
+    ]);
+    $this->startNote($node, 'quick', $this->editor);
+    $this->startNoteOn($node, 'field_legal', 'Settlement is 4.2 million', $this->editor);
+    $draft = $this->createArticle('<p>Unannounced merger text.</p>', ['title' => 'Northwind merger', 'status' => 0]);
+    $this->startNote($draft, 'Unannounced merger', $this->editor);
+    $overseer = $this->createUser(['view editorial notes overview', 'access content', 'edit any article content'], 'overseer');
+    $this->container->get('state')->set(TestHooks::FIELD_ACCESS, ['field_legal' => ['view' => [(int) $overseer->id()]]]);
+    $this->actAs($overseer);
+
+    $output = $this->renderOverview();
+    $this->assertStringContainsString('quick', $output);
+    $this->assertStringNotContainsString('Settlement', $output, 'A note on a field the viewer cannot see is left out.');
+    $this->assertStringNotContainsString('Legal review', $output);
+    $this->assertStringNotContainsString('Unannounced', $output, 'A note on content the viewer cannot see is left out.');
+    $this->assertStringNotContainsString('Northwind merger', $output);
+    $this->assertStringNotContainsString('name="quote"', $output, 'Searching quoted text is for administrators only.');
+
+    // An administrator of notes sees every note, and can search them.
+    $this->actAs($this->createUser(['view editorial notes overview', 'administer editorial notes'], 'notes_admin'));
+    $output = $this->renderOverview();
+    $this->assertStringContainsString('Settlement', $output);
+    $this->assertStringContainsString('Unannounced', $output);
+    $this->assertStringContainsString('name="quote"', $output);
   }
 
   /**

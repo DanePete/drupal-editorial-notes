@@ -21,6 +21,22 @@ class NoteThreadViewsData extends EntityViewsData {
     $data = parent::getViewsData();
     $table = (string) $this->entityType->getBaseTable();
 
+    // The quote and its context are the content's own text. Rows the viewer
+    // may not see are dropped after the query, but filtering, contextual
+    // filtering or sorting on that text happens in the query, so those are
+    // kept for administrators of notes.
+    foreach (['quote', 'prefix', 'suffix'] as $name) {
+      if (isset($data[$table][$name]['filter'])) {
+        $data[$table][$name]['filter']['id'] = 'editorial_notes_restricted_string';
+      }
+      if (isset($data[$table][$name]['argument'])) {
+        $data[$table][$name]['argument']['id'] = 'editorial_notes_restricted_string';
+      }
+      if (isset($data[$table][$name]['sort'])) {
+        $data[$table][$name]['sort']['id'] = 'editorial_notes_restricted_standard';
+      }
+    }
+
     $data[$table]['host'] = [
       'title' => $this->t('Content'),
       'help' => $this->t('The title of the content the note is on, linked to the note on its edit form for people who can edit it.'),

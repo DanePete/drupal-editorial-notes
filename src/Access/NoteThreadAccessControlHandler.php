@@ -22,13 +22,16 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 /**
  * Decides who may see, reply to, resolve and delete a note.
  *
- * - view and update (reply, resolve, reopen, move): anyone with "Use
- *   editorial notes" who can edit the content the note is on.
- * - delete: administrators; or the note's author while nobody else has
- *   replied, so one person cannot erase a conversation others took part in.
+ * - view: anyone with "Use editorial notes" who can edit the content the
+ *   note is on and see the field it is on, in the note's translation.
+ * - update (reply, resolve, reopen, move): the same, with edit access to the
+ *   field as well.
+ * - delete: administrators; or the note's author, while they could update
+ *   it and nobody else has replied, so one person cannot erase a
+ *   conversation others took part in.
  *
  * Administrators can view and delete any note, including notes whose content
- * is gone, so orphans can be cleaned up from the overview.
+ * or field is gone, so orphans can be cleaned up from the overview.
  */
 class NoteThreadAccessControlHandler extends EntityAccessControlHandler implements EntityHandlerInterface {
 
@@ -67,16 +70,14 @@ class NoteThreadAccessControlHandler extends EntityAccessControlHandler implemen
         ->addCacheableDependency($entity)
         ->cachePerPermissions();
     }
-    $uses_notes = $this->hosts->access($host, $account);
+    if (!in_array($operation, ['view', 'update', 'delete'], TRUE)) {
+      return AccessResult::neutral()->addCacheableDependency($entity);
+    }
+    $uses_notes = $this->hosts->access($host, $account, $entity->getFieldName(), $operation === 'view' ? 'view' : 'update');
     if ($uses_notes instanceof RefinableCacheableDependencyInterface) {
       $uses_notes->addCacheableDependency($entity);
     }
-
-    return match ($operation) {
-      'view', 'update' => $uses_notes,
-      'delete' => $uses_notes->andIf($this->checkOwnDelete($entity, $account)),
-      default => AccessResult::neutral()->addCacheableDependency($entity),
-    };
+    return $operation === 'delete' ? $uses_notes->andIf($this->checkOwnDelete($entity, $account)) : $uses_notes;
   }
 
   /**

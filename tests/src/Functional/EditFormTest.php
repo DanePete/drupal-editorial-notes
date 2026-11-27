@@ -164,6 +164,23 @@ class EditFormTest extends BrowserTestBase {
     assert($foreign instanceof NoteThreadInterface);
     $this->assertFalse($foreign->isDetached());
 
+    // One broken entry, or half an emoji in another's context, costs only
+    // what is broken: the rest of the report is stored.
+    $second = $this->startNote($node, 'lazy dog', $this->editor);
+    $raw = '{"' . $thread->uuid() . '":{"field":"body","delta":0,"anchor":{"exact":"brown fox","prefix":"\ude80 The quick ","suffix":" jumps","start":20,"end":29}},'
+      . '"' . $second->uuid() . '":{"field":"body","delta":0,"anchor":"broken"}}';
+    $this->drupalGet($node->toUrl('edit-form'));
+    $this->assertSession()->hiddenFieldExists('editorial_notes_anchors')->setValue($raw);
+    $this->submitForm(['title[0][value]' => 'Acme launch notes'], 'Save');
+    $this->assertSession()->pageTextContains('has been updated');
+    $saved = $storage->loadUnchanged((int) $thread->id());
+    assert($saved instanceof NoteThreadInterface);
+    $this->assertSame(20, $saved->getAnchor()->start);
+    $this->assertSame("\u{FFFD} The quick ", $saved->getAnchor()->prefix);
+    $kept = $storage->loadUnchanged((int) $second->id());
+    assert($kept instanceof NoteThreadInterface);
+    $this->assertSame('lazy dog', $kept->getAnchor()->exact);
+
     // A report that is not JSON is ignored without breaking the save.
     $this->drupalGet($node->toUrl('edit-form'));
     $this->assertSession()->hiddenFieldExists('editorial_notes_anchors')->setValue('{not json');
@@ -171,7 +188,7 @@ class EditFormTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('has been updated');
     $saved = $storage->loadUnchanged((int) $thread->id());
     assert($saved instanceof NoteThreadInterface);
-    $this->assertSame(17, $saved->getAnchor()->start);
+    $this->assertSame(20, $saved->getAnchor()->start);
   }
 
 }

@@ -8,6 +8,7 @@ namespace Drupal\Tests\editorial_notes\Kernel;
 use Drupal\editorial_notes\Anchor;
 use Drupal\editorial_notes\NoteHosts;
 use Drupal\editorial_notes\NoteThreadInterface;
+use Drupal\editorial_notes_test\Hook\TestHooks;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\language\Entity\ConfigurableLanguage;
@@ -28,7 +29,7 @@ class TranslationTest extends EditorialNotesKernelTestBase {
   /**
    * {@inheritdoc}
    */
-  protected static $modules = ['language', 'content_translation'];
+  protected static $modules = ['language', 'content_translation', 'editorial_notes_test'];
 
   /**
    * The article, with a French translation.
@@ -89,6 +90,46 @@ class TranslationTest extends EditorialNotesKernelTestBase {
     $hosts = $this->container->get('editorial_notes.hosts');
     $this->assertSame('fr', $hosts->loadForThread($french)?->language()->getId());
     $this->assertSame('en', $hosts->loadForThread($shared)?->language()->getId());
+  }
+
+  /**
+   * Changing the original's language takes its notes along.
+   */
+  public function testLanguageChange(): void {
+    ConfigurableLanguage::createFromLangcode('de')->save();
+    $english = $this->startNote($this->node, 'brown fox', $this->editor);
+    $french = $this->startNote($this->node->getTranslation('fr'), 'renard', $this->editor);
+    $shared = $this->manager()->createThread($this->node, 'field_legal', 0, new Anchor('Acme Ltd'), 'Check', [], $this->editor);
+
+    // A fresh copy, which knows the new language.
+    $node_storage = $this->container->get('entity_type.manager')->getStorage('node');
+    $original = $node_storage->loadUnchanged((int) $this->node->id());
+    assert($original instanceof NodeInterface);
+    $original->set('langcode', 'de')->save();
+    $storage = $this->container->get('entity_type.manager')->getStorage('editorial_note_thread');
+    $moved = $storage->loadUnchanged((int) $english->id());
+    assert($moved instanceof NoteThreadInterface);
+    $this->assertSame('de', $moved->getHostLangcode());
+    $node = $node_storage->loadUnchanged((int) $this->node->id());
+    assert($node instanceof NodeInterface);
+    $this->assertSame('de', $node->language()->getId());
+    $this->assertSame([(int) $english->id(), (int) $shared->id()], array_keys($this->manager()->loadThreads($node)), 'The notes still show on the original.');
+    $french = $storage->loadUnchanged((int) $french->id());
+    assert($french instanceof NoteThreadInterface);
+    $this->assertSame('fr', $french->getHostLangcode(), 'Other translations keep theirs.');
+  }
+
+  /**
+   * A field restricted in one translation hides only that translation's notes.
+   */
+  public function testFieldAccessPerTranslation(): void {
+    $english = $this->startNote($this->node, 'brown fox', $this->editor);
+    $french = $this->startNote($this->node->getTranslation('fr'), 'renard', $this->editor);
+    $this->container->get('state')->set(TestHooks::FIELD_ACCESS, ['body:fr' => ['view' => [(int) $this->reviewer->id()]]]);
+    $this->assertTrue($english->access('view', $this->reviewer));
+    $this->assertFalse($french->access('view', $this->reviewer));
+    $this->assertSame([], array_keys($this->manager()->loadThreads($this->node->getTranslation('fr'), FALSE, 0, $this->reviewer)));
+    $this->assertSame([(int) $english->id()], array_keys($this->manager()->loadThreads($this->node, FALSE, 0, $this->reviewer)));
   }
 
   /**

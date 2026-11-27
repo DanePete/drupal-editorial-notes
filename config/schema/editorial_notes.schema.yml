@@ -26,6 +26,13 @@ editorial_notes.settings:
     block_publishing:
       type: boolean
       label: 'Block publishing while notes are open'
+    gate_scope:
+      type: string
+      label: 'Who open notes hold back'
+      constraints:
+        # @see \Drupal\editorial_notes\PublishGate::SCOPE_EVERYONE
+        Choice:
+          choices: [everyone, note_users]
     max_length:
       type: integer
       label: 'Maximum length of one note, in characters'

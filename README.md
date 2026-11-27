@@ -81,19 +81,23 @@ below.
    tags, so the format's allowed tags do not change.
 2. Grant permissions at Administration » People » Permissions:
    - **Use editorial notes**: see, add, reply to, react to, resolve and
-     reopen notes. People only ever see notes on content they can edit.
-   - **View the notes overview**: the list of notes on all content at
-     Content » Notes. It shows quoted text from content the person may not be
-     able to edit, so it is marked as restricted.
+     reopen notes. People only ever see notes on content they can edit, and
+     on fields they can see (see "Who sees a note" below).
+   - **View the notes overview**: the list of notes at Content » Notes, on
+     content the person can view, including content they cannot edit. It
+     shows quoted text, so it is marked as restricted.
    - **Publish with open notes**: publish even when the publishing gate is on.
-   - **Administer editorial notes**: change the settings, and delete any note.
+   - **Administer editorial notes**: change the settings, and see and delete
+     any note, including notes on content and fields the person cannot
+     otherwise see, so orphaned notes can be cleaned up.
 3. Optionally, change the settings at Administration » Configuration »
    Content authoring » Editorial notes (`/admin/config/content/editorial-notes`):
    - which reactions people can add, or none;
    - who is emailed: mentioned people (on by default), everyone taking part in
      a note when someone replies (on by default), and the content owner when a
      note is added (off by default);
-   - whether open notes block publishing (off by default);
+   - whether open notes block publishing (off by default), and who they hold
+     back: everyone, or only people who can see the notes;
    - the longest note, and how long resolved notes are kept.
 
 The status report (Administration » Reports » Status report) says whether any
@@ -109,15 +113,28 @@ Open saved content for editing, select text in a CKEditor 5 field and press
 opens a box for the note; the selected text gets a dashed highlight until the
 note is posted. Press **Post note** or Ctrl+Enter (Cmd+Enter).
 
-Notes can be added once content has been saved for the first time; on the
-add form, the panel says so.
+On Windows, Ctrl+Alt is the same key as AltGr, so on layouts where AltGr+M
+types a character (µ on a German keyboard), that keystroke starts a note
+while text is selected, rather than typing the character. With nothing
+selected it types as usual. CKEditor's own commercial comments make the same
+choice.
+
+Notes can be added once content has been saved for the first time, and once
+a new translation has been saved; until then, the panel says so.
 
 ### Mentions
 
-Type `@` and part of a username in a note or reply. A list of people who can
-edit the content appears; pick one with the arrow keys and Enter, or the
-mouse. Mentioned people are emailed a link that opens the content with the
-note selected. Anyone mentioned in a note is also emailed about later replies.
+Type `@` and part of someone's name in a note or reply: the name the site
+shows for them, which a real-name module may set. Login names and email
+addresses are never searched. Only people who can see the note are listed:
+they have "Use editorial notes", can edit the content and can see the field
+the note is on. Pick one with the arrow keys and Enter, or the mouse.
+Mentioned people are emailed a link that opens the content with the note
+selected. Anyone mentioned in a note is also emailed about later replies.
+
+Names come from a directory of the accounts that hold a notes permission,
+cached until an account or role changes. It holds up to 10,000 accounts, by
+account ID; on a site with more, people beyond that cannot be suggested.
 
 ### The Notes panel
 
@@ -140,10 +157,17 @@ in view as you scroll. On other forms it follows the fields.
 ### The overview
 
 With Views installed, Content » Notes (`/admin/content/editorial-notes`)
-lists notes on all content: the quoted text, the content, the field, who
-started the note, how many replies it has and when it last changed. It shows
-open notes by default and can be filtered by status and quoted text. The view
-is `editorial_notes` and can be changed like any other.
+lists notes: the quoted text, the content, the field, who started the note,
+how many replies it has and when it last changed. It shows open notes by
+default and can be filtered by status. The view is `editorial_notes` and can
+be changed like any other.
+
+Every view of notes, this one or one a site builds, leaves out the notes the
+viewer may not see: on content they cannot view, on a field they cannot see,
+or on content that is gone (shown to administrators only). Filtering,
+sorting or a contextual filter on the quoted text would tell people whether
+text they cannot see contains a phrase, so those are offered to
+administrators of notes only. Results vary by user and are not cached.
 
 ### The publishing gate
 
@@ -151,10 +175,38 @@ With **Block publishing while notes are open** on, content cannot go from
 unpublished to published while it has open notes. With Content Moderation,
 this applies to moving into a published state, including publishing a draft
 on top of a published revision. Without it, it applies to ticking Published.
-
 Saving content that is already published is never blocked, so live content
-can always be fixed. The gate applies to every validated save: forms, REST and
-JSON:API.
+can always be fixed.
+
+It holds however the content is published:
+
+- the edit form, REST and JSON:API (which validate first, so the person gets
+  the reason as a form error or a 422 response);
+- Content Moderation's **Change to** control on the content's page;
+- the **Publish content** action on the content overview, which skips the
+  content and says why;
+- scheduled publishing with Scheduler 2.x, which leaves the content
+  unpublished and tries again on each cron run;
+- publishing a workspace, which stops and names the content;
+- any other save, from code or Drush, which throws a
+  `PublishingBlockedException` (wrapped in an `EntityStorageException`).
+
+**Who it holds back** is a setting. With **Everyone** (the default), every
+publish waits, including cron and Drush, which see no notes. Someone who
+cannot see the notes is told how many there are and who started them, so
+they know whom to ask. With **Only people who can see the notes**, a note
+holds back people who could read and resolve it, and others publish as usual,
+as do cron and Drush. Give publishers "Use editorial notes" to hold them to
+the notes either way.
+
+**The escape hatches**, for a site administrator:
+
+- the **Publish with open notes** permission (user 1 has it), for a person
+  or for code that switches to such an account;
+- saves marked as syncing (`$entity->setSyncing(TRUE)`), which copy a
+  decision made elsewhere: migrations, content deployment tools;
+- turning the gate off, for example
+  `drush config:set editorial_notes.settings block_publishing 0`.
 
 
 ## Architecture
@@ -214,15 +266,46 @@ before and looks the passage up again just after.
 A note on a translatable field belongs to the translation it was written on.
 A note on a field that is not translatable is shared, stored with the language
 code `zxx`, and shows on every translation's form. Deleting a translation
-deletes its own notes.
+deletes its own notes. Changing the language of the original moves its notes
+to the new language code.
+
+### Who sees a note
+
+A note is as private as the text it is on. Seeing it takes "Use editorial
+notes", edit access to the content (so node access grants apply) and view
+access to the field, in the note's translation. Replying to it, reacting,
+resolving, moving or deleting it takes edit access to the field as well. A
+field-access module such as Field Permissions keeps a restricted field's notes
+from everyone it hides the field from: they are left out of the panel, its
+counts, the endpoints, the overview, mention suggestions and emails, and the
+anchors the edit form sends cannot touch them.
+
+### Workspaces
+
+Notes belong to the live site. In a workspace other than Live, the panel says
+notes are not available, the endpoints refuse, and saving content there
+leaves the live notes' anchors as they are. Publishing a workspace runs the
+publishing gate on the content it would take live.
+
+### Fields that go away
+
+When a field is removed from one bundle, its notes on that bundle's content
+stop showing and stop counting for the publishing gate at once; cron then
+deletes them in chunks. Deleting a field storage does the same for every
+bundle.
 
 ### The panel and its endpoints
 
 The panel is plain JavaScript (`js/editorial-notes.*.js`). It talks to JSON
-endpoints under `/editorial-notes/`, which check access on every request:
-notes are visible only to people with a notes permission who can edit the
-content. Writes need the `X-CSRF-Token` header from `/session/token`. Responses
-are private and never stored.
+endpoints under `/editorial-notes/`, which check access on every request (see
+"Who sees a note"). Writes need the `X-CSRF-Token` header from
+`/session/token`. Responses are private and never stored. Request bodies are
+decoded tolerantly: a character cut in half becomes U+FFFD, so one broken
+character never costs a whole request or the anchors of other notes.
+
+Emails go out after the response is sent, so posting never waits on the mail
+server, and a failed send is logged on the `editorial_notes` channel rather
+than shown to the editor on some later page.
 
 ### Performance
 
@@ -237,6 +320,11 @@ and listed them in about 0.1 seconds. The build report has the details. A
 piece of content holds at most 1,000 notes and a note at most 500 messages, so
 no load is unbounded.
 
+Mention suggestions check access for up to 200 matching accounts per request
+(typing is debounced and answers are cached in the page). On a site with node
+access grants each check is a query, so very common name fragments cost more
+there.
+
 ### Compatibility
 
 - Databases: everything goes through the entity and database APIs, with no
@@ -244,11 +332,15 @@ no load is unbounded.
   MySQL/MariaDB, PostgreSQL and SQLite on drupal.org.
 - Hosting: the module writes no files and needs no environment variable,
   service or CDN, so it runs on read-only file systems and any host.
-- Themes: the panel uses the theme's own buttons and colors. In Claro and Gin
-  it sits in the form's sidebar; in themes that keep that area as vertical
-  tabs, such as Olivero and Stark, it follows the fields.
-- Languages: every string is translatable; notes work on right-to-left text,
-  and the panel follows the page's direction.
+- Themes: the panel uses the theme's own buttons and colors. In Claro, Gin
+  and core's Default Admin it sits in the form's sidebar; in themes that keep
+  that area as vertical tabs, such as Olivero and Stark, it follows the
+  fields. Default Admin and Gin close that sidebar on narrower screens;
+  starting or opening a note opens it again.
+- Languages: every string is translatable; notes work on right-to-left text
+  and on astral-plane scripts and emoji (Adlam, Osage, CJK Extension B), and
+  the panel follows the page's direction. Context around a quote is counted
+  in characters, never by halves of one.
 
 ### Building the plugin
 
@@ -274,13 +366,16 @@ NODE_PATH=web/core/node_modules web/core/node_modules/.bin/webpack \
 ### Events
 
 `Drupal\editorial_notes\Event\EditorialNotesEvents` lists the events. Each
-fires after the change is saved:
+fires after the change is saved, except the two delete events, which fire just
+before, while the note or message can still be read:
 
-- `THREAD_CREATE`, `THREAD_RESOLVE`, `THREAD_REOPEN`, `THREAD_DELETE`:
-  a `NoteThreadEvent` with the note and the account.
-- `MESSAGE_CREATE`: a `NoteMessageEvent` with the message, the note, the
-  account, the people mentioned (already checked to be able to see the note),
-  and whether this is the note's first message.
+- `THREAD_CREATE`, `THREAD_RESOLVE`, `THREAD_REOPEN`, `THREAD_MOVE`,
+  `THREAD_DELETE`: a `NoteThreadEvent` with the note and the account.
+- `MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`: a `NoteMessageEvent`
+  with the message, the note, the account, the people mentioned (already
+  checked to be able to see the note: all of them for a new message, the ones
+  an edit added, none for a deletion), and whether this is the note's first
+  message.
 
 Subscribe to them to send notes to chat or a task tracker, or to keep an
 audit trail. See `editorial_notes.api.php` for an example.
@@ -290,7 +385,9 @@ audit trail. See `editorial_notes.api.php` for an example.
 - `editorial_notes.manager` (`NoteManager`): create, reply, edit, resolve,
   move and delete notes; load notes for content.
 - `editorial_notes.hosts` (`NoteHosts`): which content and fields can carry
-  notes, and who may use notes on a piece of content.
+  notes, and who may see or change a note.
+- `editorial_notes.publish_gate` (`PublishGate`): whether open notes stop a
+  save or a publish, and why.
 - `editorial_notes.mentions` (`MentionFinder`): suggest and check mentions.
 
 ### Entity hooks
@@ -318,8 +415,11 @@ The usual entity hooks fire for `editorial_note_thread` and
   notes send at most 100 emails an hour; beyond that, emails are held back
   and a warning is logged.
 - **Content with open notes was published.** The gate is off by default, and
-  people with "Publish with open notes" are not blocked. Saves that skip
-  validation, such as a bare `$node->save()` in code, are not gated.
+  people with "Publish with open notes" are not blocked, nor are syncing
+  saves such as migrations. With **Only people who can see the notes**, people
+  who cannot see a note, and cron and Drush, are not held back by it.
+- **A save from code fails with "Not publishing …".** The publishing gate
+  stopped it; see "The escape hatches" above.
 
 
 ## FAQ
@@ -330,8 +430,10 @@ A: No. Notes are stored separately and the saved HTML is unchanged.
 
 **Q: What happens to notes when I uninstall the module?**
 
-A: They are deleted with the module's tables, and the Add note button is
-removed from every toolbar. The content is untouched.
+A: Drupal first asks for the notes to be deleted: the uninstall page links to
+deleting all editorial notes, as it does for any module with content. Once
+they are gone, uninstalling removes the module's tables and removes the Add
+note button from every toolbar. The content is untouched.
 
 **Q: Can I add notes to fields inside Paragraphs?**
 
@@ -345,8 +447,10 @@ A: No. See the issue queue for plans.
 
 **Q: Who can see a note?**
 
-A: People with "Use editorial notes" who can edit the content, and people with
-"View the notes overview" in the overview. Nobody else.
+A: People with "Use editorial notes" who can edit the content and see the
+field the note is on, and people with "View the notes overview" who can view
+the content and the field, in the overview. Administrators of notes see every
+note. Nobody else.
 
 
 ## Maintainers

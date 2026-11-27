@@ -10,6 +10,7 @@ use Drupal\Core\Config\TypedConfigManagerInterface;
 use Drupal\Core\Form\ConfigFormBase;
 use Drupal\Core\Form\ConfigTarget;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\editorial_notes\PublishGate;
 use Drupal\editorial_notes\ReactionCatalogue;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
@@ -95,7 +96,7 @@ class SettingsForm extends ConfigFormBase {
     $form['notifications'] = [
       '#type' => 'fieldset',
       '#title' => $this->t('Email'),
-      '#description' => $this->t('Nobody is emailed about their own notes, or about notes on content they cannot edit.'),
+      '#description' => $this->t('Nobody is emailed about their own notes, or about notes they cannot see: on content they cannot edit, or on a field hidden from them.'),
     ];
     $form['notifications']['notify_mentions'] = [
       '#type' => 'checkbox',
@@ -113,11 +114,35 @@ class SettingsForm extends ConfigFormBase {
       '#config_target' => self::CONFIG . ':notify_owner',
     ];
 
-    $form['block_publishing'] = [
+    $form['gate'] = [
+      '#type' => 'fieldset',
+      '#title' => $this->t('Publishing gate'),
+    ];
+    $form['gate']['block_publishing'] = [
       '#type' => 'checkbox',
       '#title' => $this->t('Block publishing while notes are open'),
-      '#description' => $this->t('Content with open notes cannot go from unpublished to published until they are resolved. With Content Moderation this applies to moving into a published state; without it, to ticking Published. Saving content that is already published is never blocked, so live content can always be fixed. People with the <em>Publish with open notes</em> permission are not blocked.'),
+      '#description' => $this->t('Content with open notes cannot go from unpublished to published until they are resolved: with Content Moderation, moving into a published state; without it, ticking Published. This holds on the edit form, the moderation control, the Publish action on the content overview, REST and JSON:API, scheduled publishing with Scheduler, publishing a workspace, and any other save, from Drush or code. Saving content that is already published is never blocked, so live content can always be fixed. People with the <em>Publish with open notes</em> permission can always publish; saves marked as syncing, such as migrations, are not checked.'),
       '#config_target' => self::CONFIG . ':block_publishing',
+    ];
+    $form['gate']['gate_scope'] = [
+      '#type' => 'radios',
+      '#title' => $this->t('Who open notes hold back'),
+      '#options' => [
+        PublishGate::SCOPE_EVERYONE => $this->t('Everyone'),
+        PublishGate::SCOPE_NOTE_USERS => $this->t('Only people who can see the notes'),
+      ],
+      PublishGate::SCOPE_EVERYONE => [
+        '#description' => $this->t('Every publish waits, including cron, Drush and people who cannot see the notes. Someone who cannot see them is told how many there are and who started them, so they know whom to ask.'),
+      ],
+      PublishGate::SCOPE_NOTE_USERS => [
+        '#description' => $this->t('A note holds back people who can see it: they have <em>Use editorial notes</em>, can edit the content and can see the field it is on. Others publish as usual, and so do cron and Drush, which see no notes. Give publishers <em>Use editorial notes</em> to hold them to the notes.'),
+      ],
+      '#config_target' => self::CONFIG . ':gate_scope',
+      '#states' => [
+        'visible' => [
+          ':input[name="block_publishing"]' => ['checked' => TRUE],
+        ],
+      ],
     ];
 
     $form['max_length'] = [

@@ -14,7 +14,9 @@ use Drupal\Core\Field\FieldItemListInterface;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Render\Element\Container;
 use Drupal\Core\Session\AccountInterface;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Url;
+use Drupal\editorial_notes\JsonInput;
 use Drupal\editorial_notes\NoteHosts;
 use Drupal\editorial_notes\NoteManager;
 use Drupal\editorial_notes\ReactionCatalogue;
@@ -83,7 +85,9 @@ class EntityFormIntegration {
     if (!$this->hosts->isNotableField($host, $field_name)) {
       return;
     }
-    $access = $this->formAccess($host);
+    // Only fields the person can see and change get notes, on this form or
+    // any other; the form display hides the rest anyway.
+    $access = $this->formAccess($host)->andIf($this->hosts->fieldAccess($host, $field_name, $this->currentUser, 'update'));
     CacheableMetadata::createFromRenderArray($element)->addCacheableDependency($access)->applyTo($element);
     if (!$access->isAllowed()) {
       return;
@@ -107,7 +111,7 @@ class EntityFormIntegration {
     if (!$fields || !$host) {
       return;
     }
-    $saved = !$host->isNew();
+    $saved = $this->notesAvailable($host);
     $form['editorial_notes'] = [
       '#type' => 'container',
       '#weight' => 100,
@@ -118,6 +122,7 @@ class EntityFormIntegration {
         '#theme' => 'editorial_notes_panel',
         '#config' => $this->panelConfig($host, $fields),
         '#saved' => $saved,
+        '#notice' => $this->notice($host),
       ],
       '#attached' => [
         'library' => ['editorial_notes/panel'],
@@ -201,7 +206,8 @@ class EntityFormIntegration {
       return;
     }
     try {
-      $payload = json_decode($raw, TRUE, 8, JSON_THROW_ON_ERROR);
+      // One note's broken text costs that note at most; see JsonInput.
+      $payload = JsonInput::decode($raw, 8);
     }
     catch (\JsonException) {
       $this->logger->notice('The note anchors sent with @type @id could not be read.', [
@@ -210,7 +216,7 @@ class EntityFormIntegration {
       ]);
       return;
     }
-    $this->manager->applyAnchors($host, $payload);
+    $this->manager->applyAnchors($host, $payload, $this->currentUser);
   }
 
   /**
@@ -231,17 +237,37 @@ class EntityFormIntegration {
   /**
    * Checks whether the current user gets notes on this form.
    *
-   * On a new entity there is nothing to attach notes to yet, but the panel
-   * still shows, to say notes become available after the first save.
+   * On new content or a new translation there is nothing to attach notes to
+   * yet, and in a workspace notes are not offered; the panel still shows
+   * there, to say why.
    */
   protected function formAccess(ContentEntityInterface $host): AccessResultInterface {
-    if ($host->isNew()) {
+    if (!$this->notesAvailable($host)) {
       return AccessResult::allowedIfHasPermissions($this->currentUser, [
         'access editorial notes',
         'administer editorial notes',
       ], 'OR');
     }
     return $this->hosts->access($host, $this->currentUser);
+  }
+
+  /**
+   * Whether notes can be loaded and added on this form.
+   */
+  protected function notesAvailable(ContentEntityInterface $host): bool {
+    return !$host->isNew() && !$host->isNewTranslation() && !$this->hosts->inWorkspace();
+  }
+
+  /**
+   * Says why notes are not available on this form, if they are not.
+   */
+  protected function notice(ContentEntityInterface $host): ?TranslatableMarkup {
+    return match (TRUE) {
+      $host->isNew() => new TranslatableMarkup('You can add notes once this content has been saved for the first time.'),
+      $host->isNewTranslation() => new TranslatableMarkup('You can add notes once this translation has been saved.'),
+      $this->hosts->inWorkspace() => new TranslatableMarkup('Notes are not available in a workspace. Switch to Live to see and add notes.'),
+      default => NULL,
+    };
   }
 
   /**
@@ -257,7 +283,7 @@ class EntityFormIntegration {
    */
   protected function panelConfig(ContentEntityInterface $host, array $fields): array {
     $config = [
-      'saved' => !$host->isNew(),
+      'saved' => $this->notesAvailable($host),
       'host' => [
         'entityType' => $host->getEntityTypeId(),
         'id' => $host->isNew() ? NULL : (int) $host->id(),
@@ -275,7 +301,7 @@ class EntityFormIntegration {
         'label' => (string) $reaction['label'],
       ];
     }
-    if ($host->isNew()) {
+    if (!$this->notesAvailable($host)) {
       return $config;
     }
     $host_parameters = [

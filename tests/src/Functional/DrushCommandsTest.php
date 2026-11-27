@@ -61,4 +61,30 @@ class DrushCommandsTest extends BrowserTestBase {
     $this->assertStringContainsString('--status must be open, resolved or all.', $this->getErrorOutput());
   }
 
+  /**
+   * The publishing gate holds for a save from Drush.
+   */
+  public function testGateHoldsInDrush(): void {
+    $this->drupalCreateContentType(['type' => 'article']);
+    $this->createNotesFormat();
+    $editor = $this->drupalCreateUser(['access content', 'edit any article content', 'access editorial notes']);
+    $node = $this->createArticle('<p>The quick brown fox.</p>', ['status' => 0]);
+    $thread = $this->startNote($node, 'brown fox', $editor);
+    $this->config('editorial_notes.settings')->set('block_publishing', TRUE)->save();
+    $publish = '\Drupal::entityTypeManager()->getStorage("node")->load(' . $node->id() . ')->setPublished()->save();';
+
+    $this->drush('php:eval', [$publish], [], NULL, NULL, 1);
+    // Drush wraps long messages; compare the words.
+    $output = (string) preg_replace('/\s+/', ' ', $this->getErrorOutput() . $this->getOutput());
+    $this->assertStringContainsString('Not publishing node ' . $node->id() . ' (en): This content has open notes (1) that you cannot see.', $output);
+    $storage = $this->container->get('entity_type.manager')->getStorage('node');
+    $storage->resetCache();
+    $this->assertFalse($storage->load((int) $node->id())?->isPublished());
+
+    $this->container->get('editorial_notes.manager')->setResolved($thread, TRUE, $editor);
+    $this->drush('php:eval', [$publish]);
+    $storage->resetCache();
+    $this->assertTrue($storage->load((int) $node->id())?->isPublished());
+  }
+
 }

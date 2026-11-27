@@ -5,19 +5,19 @@ declare(strict_types=1);
 namespace Drupal\editorial_notes;
 
 use Drupal\Component\Utility\Html;
-use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Session\AccountInterface;
-use Drupal\user\RoleInterface;
 use Drupal\user\UserInterface;
 
 /**
  * Suggests and checks the people a note can mention.
  *
  * Only people who can see the note can be mentioned: active accounts with a
- * notes permission that can edit the content. Nobody is ever emailed about,
- * or suggested for, content they cannot open.
+ * notes permission that can edit the content and see the field the note is
+ * on. Nobody is ever emailed about, or suggested for, a note they cannot see.
+ * Suggestions match the name people see, never the login name or email
+ * address (see MentionDirectory).
  */
 class MentionFinder {
 
@@ -32,17 +32,17 @@ class MentionFinder {
   public const MAX_MENTIONS = 20;
 
   /**
-   * How many candidate accounts are checked per suggestion request.
+   * How many matching accounts are access-checked per suggestion request.
    *
-   * Each candidate needs an entity access check, so this bounds the work of
-   * one keystroke on a site with many matching accounts.
+   * Each candidate needs an entity access check, which on a site with node
+   * access grants is a query, so this bounds the work of one keystroke.
    */
   protected const MAX_CANDIDATES = 200;
 
   public function __construct(
     protected EntityTypeManagerInterface $entityTypeManager,
     protected NoteHosts $hosts,
-    protected Connection $database,
+    protected MentionDirectory $directory,
   ) {}
 
   /**
@@ -50,59 +50,61 @@ class MentionFinder {
    *
    * @param \Drupal\Core\Entity\ContentEntityInterface $host
    *   The content the note is on.
+   * @param string $field_name
+   *   The field the note is on.
    * @param string $search
    *   What was typed after "@"; may be empty.
    * @param \Drupal\Core\Session\AccountInterface $account
    *   The person typing, who is never suggested.
    *
    * @return list<array{uid: int, name: string, label: string}>
-   *   Suggestions. "name" is plain text for the composer to insert and show
-   *   as text. "label" is the same name HTML-escaped, as core's autocomplete
-   *   convention requires of any label a client might render as markup.
+   *   Suggestions, names that start with the search first. "name" is plain
+   *   text for the composer to insert and show as text. "label" is the same
+   *   name HTML-escaped, as core's autocomplete convention requires of any
+   *   label a client might render as markup.
    */
-  public function suggest(ContentEntityInterface $host, string $search, AccountInterface $account): array {
-    $search = mb_substr(trim($search), 0, 60);
+  public function suggest(ContentEntityInterface $host, string $field_name, string $search, AccountInterface $account): array {
+    $search = MentionDirectory::fold(mb_substr($search, 0, 60));
+    $starts = [];
+    $contains = [];
+    foreach ($this->directory->entries() as [$uid, $name, $folded]) {
+      if ($uid === (int) $account->id()) {
+        continue;
+      }
+      $at = $search === '' ? 0 : mb_strpos($folded, $search);
+      if ($at === FALSE) {
+        continue;
+      }
+      // A match at the start of the name or of one of its words comes first.
+      if ($at === 0 || mb_substr($folded, $at - 1, 1) === ' ') {
+        $starts[] = [$uid, $name];
+      }
+      else {
+        $contains[] = [$uid, $name];
+      }
+      if (count($starts) >= self::MAX_CANDIDATES) {
+        break;
+      }
+    }
+    $candidates = array_slice(array_merge($starts, $contains), 0, self::MAX_CANDIDATES);
     $suggestions = [];
     $storage = $this->entityTypeManager->getStorage('user');
-    $role_ids = $this->permittedRoleIds();
-    for ($offset = 0; $offset < self::MAX_CANDIDATES && count($suggestions) < self::MAX_SUGGESTIONS; $offset += 50) {
-      $query = $storage->getQuery()
-        ->accessCheck(FALSE)
-        ->condition('status', 1)
-        ->condition('uid', [0, (int) $account->id()], 'NOT IN')
-        ->sort('name')
-        ->range($offset, 50);
-      if ($search !== '') {
-        $query->condition('name', '%' . $this->database->escapeLike($search) . '%', 'LIKE');
-      }
-      if ($role_ids !== NULL) {
-        // User 1 is the only account that can hold the permission without a
-        // role; access is checked per account below in any case.
-        $group = $query->orConditionGroup()->condition('uid', 1);
-        if ($role_ids) {
-          $group->condition('roles', $role_ids, 'IN');
+    foreach (array_chunk($candidates, 50) as $chunk) {
+      $users = $storage->loadMultiple(array_column($chunk, 0));
+      foreach ($chunk as [$uid]) {
+        $user = $users[$uid] ?? NULL;
+        if ($user === NULL || !$this->canBeMentioned($host, $user, $field_name)) {
+          continue;
         }
-        $query->condition($group);
-      }
-      $ids = $query->execute();
-      if (!$ids) {
-        break;
-      }
-      foreach ($storage->loadMultiple($ids) as $user) {
-        if ($this->canBeMentioned($host, $user)) {
-          $name = (string) $user->getDisplayName();
-          $suggestions[] = [
-            'uid' => (int) $user->id(),
-            'name' => $name,
-            'label' => Html::escape($name),
-          ];
-          if (count($suggestions) >= self::MAX_SUGGESTIONS) {
-            break;
-          }
+        $name = (string) $user->getDisplayName();
+        $suggestions[] = [
+          'uid' => $uid,
+          'name' => $name,
+          'label' => Html::escape($name),
+        ];
+        if (count($suggestions) >= self::MAX_SUGGESTIONS) {
+          return $suggestions;
         }
-      }
-      if (count($ids) < 50) {
-        break;
       }
     }
     return $suggestions;
@@ -119,12 +121,14 @@ class MentionFinder {
    *   The message text.
    * @param \Drupal\Core\Session\AccountInterface $author
    *   The author, who cannot mention themselves.
+   * @param string|null $field_name
+   *   The field the note is on; people who cannot see it are left out.
    *
    * @return \Drupal\user\UserInterface[]
    *   The users, keyed by ID, who can see the note and whose "@name" is in
    *   the text.
    */
-  public function filter(ContentEntityInterface $host, mixed $uids, string $body, AccountInterface $author): array {
+  public function filter(ContentEntityInterface $host, mixed $uids, string $body, AccountInterface $author, ?string $field_name = NULL): array {
     if (!is_array($uids)) {
       return [];
     }
@@ -141,7 +145,7 @@ class MentionFinder {
     $names = [];
     $users = [];
     foreach ($this->entityTypeManager->getStorage('user')->loadMultiple($ids) as $user) {
-      if ($this->canBeMentioned($host, $user)) {
+      if ($this->canBeMentioned($host, $user, $field_name)) {
         $names[(int) $user->id()] = (string) $user->getDisplayName();
         $users[(int) $user->id()] = $user;
       }
@@ -152,31 +156,16 @@ class MentionFinder {
 
   /**
    * Whether a person can be mentioned in a note on a piece of content.
-   */
-  public function canBeMentioned(ContentEntityInterface $host, UserInterface $user): bool {
-    return $user->isActive() && !$user->isAnonymous() && $this->hosts->access($host, $user)->isAllowed();
-  }
-
-  /**
-   * Returns the roles that grant a notes permission.
    *
-   * @return string[]|null
-   *   Role IDs, or NULL when every authenticated account has the permission
-   *   and no role filter applies.
+   * @param \Drupal\Core\Entity\ContentEntityInterface $host
+   *   The content the note is on.
+   * @param \Drupal\user\UserInterface $user
+   *   The person.
+   * @param string|null $field_name
+   *   The field the note is on, which they must be able to see.
    */
-  protected function permittedRoleIds(): ?array {
-    $ids = [];
-    foreach ($this->entityTypeManager->getStorage('user_role')->loadMultiple() as $role) {
-      if ($role->isAdmin() || $role->hasPermission('access editorial notes') || $role->hasPermission('administer editorial notes')) {
-        if ($role->id() === RoleInterface::AUTHENTICATED_ID) {
-          return NULL;
-        }
-        if ($role->id() !== RoleInterface::ANONYMOUS_ID) {
-          $ids[] = (string) $role->id();
-        }
-      }
-    }
-    return $ids;
+  public function canBeMentioned(ContentEntityInterface $host, UserInterface $user, ?string $field_name = NULL): bool {
+    return $user->isActive() && !$user->isAnonymous() && $this->hosts->access($host, $user, $field_name)->isAllowed();
   }
 
 }

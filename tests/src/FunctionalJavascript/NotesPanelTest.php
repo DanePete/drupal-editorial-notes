@@ -5,7 +5,6 @@ declare(strict_types=1);
 // cspell:ignore abxy xxcd yycd
 namespace Drupal\Tests\editorial_notes\FunctionalJavascript;
 
-use Drupal\Core\Test\AssertMailTrait;
 use Drupal\editorial_notes\NoteMessageInterface;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -16,8 +15,6 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 #[Group('editorial_notes')]
 #[RunTestsInSeparateProcesses]
 class NotesPanelTest extends EditorialNotesJavascriptTestBase {
-
-  use AssertMailTrait;
 
   /**
    * W3C WebDriver key values.
@@ -111,7 +108,8 @@ class NotesPanelTest extends EditorialNotesJavascriptTestBase {
     $this->assertNotNull($item->find('css', '.editorial-note__mention'));
     $this->assertSame('@northwind_reviewer', $this->assertSession()->elementExists('css', '.editorial-note__mention', $item)->getText());
 
-    $mails = $this->getMails(['key' => 'mention']);
+    // Mail goes out once the response is sent, so wait for it.
+    $mails = $this->waitForMails(['key' => 'mention'], 1);
     $this->assertCount(1, $mails);
     $this->assertSame($this->reviewer->getEmail(), $mails[0]['to']);
 
@@ -188,6 +186,41 @@ class NotesPanelTest extends EditorialNotesJavascriptTestBase {
     $this->assertSession()->assertNoElementAfterWait('xpath', '//li[contains(@class, "editorial-note__message")][contains(., "definitely brown")]', static::WAIT);
     // The reviewer's note is not the editor's to delete.
     $this->assertNull($this->waitForThread('brown fox')->find('xpath', './/button[text()="Delete"]'));
+  }
+
+  /**
+   * Names with an apostrophe or ampersand read as written, never escaped.
+   */
+  public function testNamesShowAsWritten(): void {
+    $obrien = $this->drupalCreateUser([
+      'access content',
+      'edit any article content',
+      'access editorial notes',
+      'use text format notes_html',
+    ], "Siobhán O'Brien & Co");
+    $node = $this->createArticle();
+    $thread = $this->startNote($node, 'brown fox', $this->reviewer, 'Is it brown?');
+    $manager = $this->container->get('editorial_notes.manager');
+    $manager->addReply($thread, 'It is.', [], $obrien);
+    $manager->setResolved($thread, TRUE, $obrien);
+
+    $this->drupalLogin($obrien);
+    $this->drupalGet($node->toUrl('edit-form'));
+    $this->waitForNotes();
+    $this->getSession()->getPage()->pressButton('Resolved 1');
+    $item = $this->waitForThread('brown fox');
+    $this->assertStringContainsString("Resolved by Siobhán O'Brien & Co,", $item->getText());
+    $this->assertStringNotContainsString('&#39;', $item->getText());
+    $edit = $item->find('xpath', './/button[text()="Edit"]');
+    $this->assertNotNull($edit);
+    $this->assertSame("Edit message by Siobhán O'Brien & Co", $edit->getAttribute('aria-label'));
+
+    // The reaction palette closes on a press anywhere outside it.
+    $item->find('css', '.editorial-note__reaction--add')?->click();
+    $this->assertNotNull($this->assertSession()->waitForElementVisible('css', '.editorial-note__palette', static::WAIT));
+    $this->assertSession()->elementExists('css', '.editorial-notes__title')->click();
+    $this->assertTrue($this->getSession()->wait(static::WAIT, "document.querySelector('.editorial-note__palette').hidden"), 'The palette closed.');
+    $this->assertSame('false', $item->find('css', '.editorial-note__reaction--add')?->getAttribute('aria-expanded'));
   }
 
   /**
@@ -300,6 +333,10 @@ class NotesPanelTest extends EditorialNotesJavascriptTestBase {
     prefix: a.commonPrefixLength('abcd', 'abxy'),
     suffix: a.commonSuffixLength('xxcd', 'yycd'),
     emoji: a.findAnchor('a 👍 b 👍 c', { exact: '👍', prefix: ' b ', suffix: ' c', start: 0 }),
+    // A unit-counted context would start with half of the rocket.
+    cut: a.anchorFor('🚀' + 'x'.repeat(31) + 'go' + 'y'.repeat(31) + '🚀', 33, 35),
+    // Offsets from code can land inside a character; the quote widens.
+    widened: a.anchorFor('a🚀b🚀c', 2, 5),
   };
 JS);
     $this->assertEquals(['start' => 17, 'end' => 20], $results['exact']);
@@ -313,6 +350,11 @@ JS);
     $this->assertSame(2, $results['prefix']);
     $this->assertSame(2, $results['suffix']);
     $this->assertEquals(['start' => 7, 'end' => 9], $results['emoji'], 'Offsets are UTF-16 code units.');
+    $this->assertSame('🚀' . str_repeat('x', 31), $results['cut']['prefix'], 'Context is counted in characters.');
+    $this->assertSame(str_repeat('y', 31) . '🚀', $results['cut']['suffix']);
+    $this->assertSame('🚀b🚀', $results['widened']['exact']);
+    $this->assertSame(1, $results['widened']['start']);
+    $this->assertSame(6, $results['widened']['end']);
 
     // The projection puts one break between blocks and keeps offsets
     // stable through a round trip.

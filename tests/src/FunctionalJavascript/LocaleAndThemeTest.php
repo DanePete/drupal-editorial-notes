@@ -3,7 +3,8 @@
 declare(strict_types=1);
 
 // cspell:ignore الثعلب البني السريع يقفز فوق الكلب الكسول
-// cspell:ignore ملاحظة صياغة غير رسمية
+// cspell:ignore ملاحظة صياغة غير رسمية مرحبا بالعالم للتجربة هنا
+// cspell:ignore 𞤀𞤣𞤤𞤢𞤥 𞤆𞤵𞤤𞤢𞤪 𞤅𞤢𞤲𞤣𞤭 𐓏𐓘𐓻𐓘𐓻𐓟 𐓏𐓘𐓻 𐓂𐓣𐓟𐓸
 namespace Drupal\Tests\editorial_notes\FunctionalJavascript;
 
 use Drupal\editorial_notes\NoteThreadInterface;
@@ -12,7 +13,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
- * Tests notes in a right-to-left language under a front-end theme.
+ * Tests notes in right-to-left and astral-plane scripts, in Olivero.
  */
 #[Group('editorial_notes')]
 #[RunTestsInSeparateProcesses]
@@ -66,6 +67,63 @@ class LocaleAndThemeTest extends EditorialNotesJavascriptTestBase {
     $this->drupalGet($node->toUrl('edit-form'));
     $this->waitForNotes();
     $this->waitForHighlights(['الكلب الكسول']);
+  }
+
+  /**
+   * Notes on emoji, Adlam, Osage, CJK Extension B, and Arabic with emoji.
+   *
+   * Every character of these is two UTF-16 units. The first passage starts
+   * 33 units after an emoji, where a context cut by unit would begin with
+   * half of it, which the server could not read.
+   */
+  public function testAstralText(): void {
+    $passages = [
+      ['🚀' . str_repeat('x', 31) . 'launch day is set.', 'launch day'],
+      ['𞤀𞤣𞤤𞤢𞤥 𞤆𞤵𞤤𞤢𞤪 𞤀𞤣𞤤𞤢𞤥 𞤆𞤵𞤤𞤢𞤪 𞤀𞤣𞤤𞤢𞤥 𞤆𞤵𞤤𞤢𞤪 𞤅𞤢𞤲𞤣𞤭 𞤆𞤵𞤤𞤢𞤪 𞤀𞤣𞤤𞤢𞤥', '𞤅𞤢𞤲𞤣𞤭'],
+      ['𐓏𐓘𐓻𐓘𐓻𐓟 𐓏𐓘𐓻 𐓏𐓘𐓻𐓘𐓻𐓟 𐓏𐓘𐓻 𐓏𐓘𐓻𐓘𐓻𐓟 𐓂𐓣𐓟𐓸 𐓏𐓘𐓻', '𐓂𐓣𐓟𐓸'],
+      ['𠀀𠀁𠀂𠀃 𠀄𠀅 𠀆𠀇𠀈 𠀉𠀊 𠀋𠀌𠀍𠀎 𠀏𠀐 𠀑𠀒', '𠀋𠀌𠀍𠀎'],
+      ['مرحبا 🌍 بالعالم 🚀 نص 😀 للتجربة 🌍 هنا', 'للتجربة'],
+    ];
+    $html = implode('', array_map(static fn (array $passage): string => '<p>' . $passage[0] . '</p>', $passages));
+    $node = $this->createArticle($html);
+
+    $this->drupalLogin($this->editor);
+    $this->drupalGet($node->toUrl('edit-form'));
+    $this->waitForNotes();
+    $quotes = array_column($passages, 1);
+    foreach ($quotes as $quote) {
+      $this->selectText($quote);
+      $this->getSession()->getPage()->find('xpath', "//button[span[text()='Add note']]")?->click();
+      $textarea = $this->assertSession()->waitForElementVisible('css', '.editorial-notes__new-note textarea', static::WAIT);
+      $textarea?->setValue('Check this 🔍');
+      $this->getSession()->getPage()->pressButton('Post note');
+      $this->waitForThread($quote);
+    }
+    $this->assertSession()->elementNotExists('css', '.editorial-notes__error:not([hidden])');
+    $this->waitForHighlights($quotes);
+    $this->assertSame($html, $this->editorData());
+    $this->saveForm();
+
+    $storage = $this->container->get('entity_type.manager')->getStorage('editorial_note_thread');
+    $storage->resetCache();
+    $by_quote = [];
+    foreach ($storage->loadMultiple() as $thread) {
+      assert($thread instanceof NoteThreadInterface);
+      $by_quote[$thread->getAnchor()->exact] = $thread->getAnchor();
+    }
+    $this->assertSame($quotes, array_values(array_intersect($quotes, array_keys($by_quote))));
+    foreach ($by_quote as $quote => $anchor) {
+      foreach (['prefix' => $anchor->prefix, 'suffix' => $anchor->suffix] as $side => $context) {
+        $this->assertTrue(mb_check_encoding($context, 'UTF-8'), "$quote $side");
+        $this->assertStringNotContainsString("\u{FFFD}", $context, "No character of the $side of $quote was cut in half.");
+        $this->assertLessThanOrEqual(32, mb_strlen($context), "$quote $side is at most 32 characters.");
+      }
+    }
+    $this->assertSame('🚀' . str_repeat('x', 31), $by_quote['launch day']->prefix, 'The context starts with the whole emoji.');
+
+    $this->drupalGet($node->toUrl('edit-form'));
+    $this->waitForNotes();
+    $this->waitForHighlights($quotes);
   }
 
 }

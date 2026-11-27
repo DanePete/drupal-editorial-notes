@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Drupal\editorial_notes\Hook;
 
-use Drupal\Component\Render\PlainTextOutput;
 use Drupal\Component\Serialization\Json;
 use Drupal\Component\Utility\Html;
 use Drupal\Core\Config\ConfigFactoryInterface;
@@ -68,7 +67,9 @@ class EditorialNotesHooks {
     $output .= '<dt>' . $this->t('Working through notes') . '</dt>';
     $output .= '<dd>' . $this->t('The Notes panel lists every open note on the content, in the order they appear. Reply, react, resolve or reopen a note there. Choosing the quote of a note moves the cursor to its text in the editor; pressing Ctrl+Alt+M with the cursor inside noted text moves to its note, and Escape returns to the editor.') . '</dd>';
     $output .= '<dt>' . $this->t('Publishing gate') . '</dt>';
-    $output .= '<dd>' . $this->t('On the <a href=":settings">settings page</a>, notes can be made to block publishing: content with open notes cannot move from unpublished to published until they are resolved. People with the <em>Publish with open notes</em> permission can still publish.', [':settings' => $settings]) . '</dd>';
+    $output .= '<dd>' . $this->t('On the <a href=":settings">settings page</a>, notes can be made to block publishing: content with open notes cannot move from unpublished to published until they are resolved. This holds however the content is published: the edit form, the moderation control, the Publish action, REST and JSON:API, Scheduler, publishing a workspace, Drush or code. People with the <em>Publish with open notes</em> permission can still publish, and saves marked as syncing, such as migrations, are not checked. The settings page also says who open notes hold back: everyone, or only people who can see them.', [':settings' => $settings]) . '</dd>';
+    $output .= '<dt>' . $this->t('Who sees a note') . '</dt>';
+    $output .= '<dd>' . $this->t('A note is as private as the text it is on. Seeing it takes <em>Use editorial notes</em>, edit access to the content and view access to the field, in the translation the note is on; replying to it, resolving it or moving it takes edit access to the field as well. Emails and mention suggestions follow the same rules. Notes are not available in a workspace: they belong to the live content.') . '</dd>';
     $output .= '</dl>';
     return $output;
   }
@@ -86,6 +87,7 @@ class EditorialNotesHooks {
         'variables' => [
           'config' => [],
           'saved' => FALSE,
+          'notice' => NULL,
         ],
         'initial preprocess' => static::class . ':preprocessPanel',
       ],
@@ -138,7 +140,8 @@ class EditorialNotesHooks {
     if ($subject === NULL) {
       return;
     }
-    $message['subject'] = PlainTextOutput::renderFromHtml((string) $subject);
+    // Core turns the subject into plain text once, when it sends the mail.
+    $message['subject'] = $subject;
     $message['body'][] = new TranslatableMarkup('Quoted text: "@quote"', ['@quote' => $params['quote'] ?? ''], $options);
     $message['body'][] = new TranslatableMarkup('@author wrote:', $args, $options);
     // Mail plugins read the body as HTML, so keep the note's line breaks.

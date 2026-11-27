@@ -6,11 +6,13 @@ namespace Drupal\editorial_notes;
 
 use Drupal\Component\Utility\Unicode;
 use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\DestructableInterface;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Flood\FloodInterface;
 use Drupal\Core\Mail\MailManagerInterface;
 use Drupal\Core\Session\AccountInterface;
+use Drupal\Core\Utility\Error;
 use Drupal\user\EntityOwnerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -22,8 +24,20 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  * reason: being mentioned beats taking part in the note (having written in
  * it or been mentioned in it before), which beats owning the content. Nobody
  * is emailed about their own message, or about a note they cannot see.
+ *
+ * Emails are worked out when the message is posted and sent once the
+ * response has gone, so the person posting never waits on the mail server,
+ * and a failed or slow send cannot fail the request or leave an error
+ * message for their next page. Failures are logged on the module's channel.
  */
-class Notifier {
+class Notifier implements DestructableInterface {
+
+  /**
+   * Emails worked out in this request and not yet sent.
+   *
+   * @var list<array{key: string, to: string, langcode: string, params: array<string, mixed>, thread: int}>
+   */
+  protected array $pending = [];
 
   /**
    * The flood event that caps how much mail one person's notes can send.
@@ -71,7 +85,7 @@ class Notifier {
    *   Whether the message started the note.
    *
    * @return int
-   *   How many emails were sent.
+   *   How many emails were queued; they go out after the response.
    */
   public function messagePosted(NoteThreadInterface $thread, NoteMessageInterface $message, ContentEntityInterface $host, array $mentioned, AccountInterface $author, bool $is_first): int {
     $settings = $this->configFactory->get('editorial_notes.settings');
@@ -115,7 +129,7 @@ class Notifier {
    *   Who edited the message.
    *
    * @return int
-   *   How many emails were sent.
+   *   How many emails were queued; they go out after the response.
    */
   public function mentionsAdded(NoteThreadInterface $thread, NoteMessageInterface $message, ContentEntityInterface $host, array $added, AccountInterface $author): int {
     if (!$this->configFactory->get('editorial_notes.settings')->get('notify_mentions')) {
@@ -156,7 +170,7 @@ class Notifier {
   }
 
   /**
-   * Sends one email per recipient.
+   * Queues one email per recipient, for sending after the response.
    *
    * @param array<int, array{user: \Drupal\user\UserInterface, key: string}> $recipients
    *   Recipients keyed by user ID.
@@ -170,7 +184,7 @@ class Notifier {
    *   Who wrote the message.
    *
    * @return int
-   *   How many emails were sent.
+   *   How many emails were queued.
    */
   protected function send(array $recipients, NoteThreadInterface $thread, NoteMessageInterface $message, ContentEntityInterface $host, AccountInterface $author): int {
     if (!$recipients) {
@@ -185,15 +199,19 @@ class Notifier {
       'quote' => Unicode::truncate($thread->getAnchor()->exact, 300, TRUE, TRUE),
       'body' => $message->getBody(),
       'url' => $url,
+      // A failure is logged here; core's "Unable to send email" message
+      // would only surface on some later page, about nothing in particular.
+      '_error_message' => '',
     ];
     $flood_id = 'uid:' . $author->id();
-    $sent = 0;
+    $queued = 0;
     foreach ($recipients as $recipient) {
       $user = $recipient['user'];
       $email = $user->getEmail();
       // Someone can lose access between being picked and the email going out
-      // (or was never checked, like an earlier participant), so check again.
-      if (!$email || !$user->isActive() || !$this->hosts->access($host, $user)->isAllowed()) {
+      // (or was never checked, like an earlier participant), so check again:
+      // the email quotes the passage, so it needs access to the field too.
+      if (!$email || !$user->isActive() || !$this->hosts->access($host, $user, $thread->getFieldName())->isAllowed()) {
         continue;
       }
       if (!$this->flood->isAllowed(self::FLOOD_EVENT, self::FLOOD_THRESHOLD, self::FLOOD_WINDOW, $flood_id)) {
@@ -206,12 +224,58 @@ class Notifier {
         break;
       }
       $this->flood->register(self::FLOOD_EVENT, self::FLOOD_WINDOW, $flood_id);
-      $result = $this->mailManager->mail('editorial_notes', $recipient['key'], $email, $user->getPreferredLangcode(), $params + ['recipient' => (string) $user->getDisplayName()]);
-      if (!empty($result['result'])) {
-        $sent++;
+      $this->pending[] = [
+        'key' => $recipient['key'],
+        'to' => $email,
+        'langcode' => $user->getPreferredLangcode(),
+        'params' => $params + ['recipient' => (string) $user->getDisplayName()],
+        'thread' => (int) $thread->id(),
+      ];
+      $queued++;
+    }
+    return $queued;
+  }
+
+  /**
+   * Sends the emails queued in this request.
+   *
+   * Runs on its own once the response is sent (see destruct()); tests and
+   * code that need the emails out at once can call it.
+   *
+   * @return int
+   *   How many were accepted by the mail system.
+   */
+  public function flush(): int {
+    $sent = 0;
+    while ($item = array_shift($this->pending)) {
+      try {
+        $result = $this->mailManager->mail('editorial_notes', $item['key'], $item['to'], $item['langcode'], $item['params']);
+        if (!empty($result['result'])) {
+          $sent++;
+          continue;
+        }
       }
+      catch (\Throwable $e) {
+        Error::logException($this->logger, $e, 'A note email could not be sent (note @id): @message', ['@id' => $item['thread']]);
+        continue;
+      }
+      $this->logger->error('A note email could not be sent (note @id).', ['@id' => $item['thread']]);
     }
     return $sent;
+  }
+
+  /**
+   * Returns how many emails wait to be sent.
+   */
+  public function pendingCount(): int {
+    return count($this->pending);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function destruct(): void {
+    $this->flush();
   }
 
 }

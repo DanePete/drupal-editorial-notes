@@ -17,12 +17,16 @@ use Drupal\Core\Entity\Sql\SqlEntityStorageInterface;
 use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\Hook\Attribute\Hook;
 use Drupal\Core\Queue\QueueFactory;
+use Drupal\Core\Session\AccountInterface;
+use Drupal\editorial_notes\Exception\PublishingBlockedException;
 use Drupal\editorial_notes\NoteHosts;
 use Drupal\editorial_notes\NoteManager;
 use Drupal\editorial_notes\NoteMessageInterface;
 use Drupal\editorial_notes\NoteThreadInterface;
 use Drupal\editorial_notes\Plugin\QueueWorker\FieldNotesPurge;
+use Drupal\editorial_notes\PublishGate;
 use Drupal\editorial_notes\ReactionStorage;
+use Drupal\field\FieldConfigInterface;
 use Drupal\field\FieldStorageConfigInterface;
 use Drupal\user\UserInterface;
 
@@ -41,6 +45,8 @@ class EntityHooks {
     protected CacheTagsInvalidatorInterface $cacheTagsInvalidator,
     protected QueueFactory $queueFactory,
     protected TimeInterface $time,
+    protected PublishGate $gate,
+    protected AccountInterface $currentUser,
   ) {}
 
   /**
@@ -70,6 +76,56 @@ class EntityHooks {
       if (isset($fields[$name]) && $fields[$name] instanceof BaseFieldDefinition) {
         $fields[$name]->addConstraint('EditorialNotesOpenNotes');
       }
+    }
+  }
+
+  /**
+   * Implements hook_entity_presave().
+   *
+   * The last line of the publishing gate. Forms, the moderation control, the
+   * Publish action and the APIs refuse before saving and say why; this stops
+   * every other save that would take content live with open notes: code,
+   * Drush, and modules that publish on their own.
+   *
+   * @throws \Drupal\editorial_notes\Exception\PublishingBlockedException
+   */
+  #[Hook('entity_presave')]
+  public function entityPresave(EntityInterface $entity): void {
+    if (!$entity instanceof ContentEntityInterface || $entity instanceof NoteThreadInterface || $entity instanceof NoteMessageInterface || !$this->gate->isOn()) {
+      return;
+    }
+    // Every translation that changed is saved with the entity.
+    foreach ($entity->getTranslationLanguages() as $langcode => $language) {
+      $translation = $entity->getTranslation((string) $langcode);
+      if (!$translation->hasTranslationChanges() && !$translation->isNewTranslation() && $langcode !== $entity->language()->getId()) {
+        continue;
+      }
+      $reason = $this->gate->checkSave($translation, $this->currentUser);
+      if ($reason !== NULL) {
+        throw new PublishingBlockedException($translation, $reason);
+      }
+    }
+  }
+
+  /**
+   * Implements hook_entity_update().
+   *
+   * When the language of the content's original changes, its notes move to
+   * the new language code, or no edit form would show them again.
+   */
+  #[Hook('entity_update')]
+  public function entityUpdate(EntityInterface $entity): void {
+    if (!$entity instanceof ContentEntityInterface || $entity instanceof NoteThreadInterface || $entity instanceof NoteMessageInterface) {
+      return;
+    }
+    $original = $entity->getOriginal();
+    if (!$original instanceof ContentEntityInterface || !$this->hosts->isSupportedEntityType($entity->getEntityType())) {
+      return;
+    }
+    $from = $original->getUntranslated()->language()->getId();
+    $to = $entity->getUntranslated()->language()->getId();
+    if ($from !== $to) {
+      $this->manager->changeHostLangcode($entity->getEntityTypeId(), (int) $entity->id(), $from, $to);
     }
   }
 
@@ -112,6 +168,25 @@ class EntityHooks {
       $this->queueFactory->get(FieldNotesPurge::QUEUE)->createItem([
         'entity_type' => $field_storage->getTargetEntityTypeId(),
         'field_name' => $field_storage->getName(),
+        'before' => $this->time->getRequestTime(),
+      ]);
+    }
+  }
+
+  /**
+   * Implements hook_field_config_delete().
+   *
+   * A field removed from one bundle takes its notes on that bundle's content
+   * out of sight and out of the publishing gate at once (see
+   * NoteHosts::noteFields()); cron then deletes them in chunks.
+   */
+  #[Hook('field_config_delete')]
+  public function fieldConfigDelete(FieldConfigInterface $field): void {
+    if ($this->hosts->isSupportedEntityType($field->getTargetEntityTypeId())) {
+      $this->queueFactory->get(FieldNotesPurge::QUEUE)->createItem([
+        'entity_type' => $field->getTargetEntityTypeId(),
+        'field_name' => $field->getName(),
+        'bundle' => $field->getTargetBundle(),
         'before' => $this->time->getRequestTime(),
       ]);
     }

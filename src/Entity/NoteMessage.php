@@ -17,7 +17,6 @@ use Drupal\editorial_notes\Access\NoteMessageAccessControlHandler;
 use Drupal\editorial_notes\NoteMessageInterface;
 use Drupal\editorial_notes\NoteThreadInterface;
 use Drupal\user\EntityOwnerTrait;
-use Drupal\views\EntityViewsData;
 
 /**
  * One message in a note: the note's own text, or a reply.
@@ -39,11 +38,13 @@ use Drupal\views\EntityViewsData;
   ],
   handlers: [
     'access' => NoteMessageAccessControlHandler::class,
-    'views_data' => EntityViewsData::class,
+    // No Views data: a message is only readable through its note, whose
+    // rows Views filters by access; a listing of bare messages could not be.
   ],
   admin_permission: 'administer editorial notes',
   base_table: 'editorial_note_message',
   internal: TRUE,
+  list_cache_contexts: ['user'],
   label_count: [
     'singular' => '@count editorial note message',
     'plural' => '@count editorial note messages',

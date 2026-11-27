@@ -1,15 +1,15 @@
 administer editorial notes:
   title: 'Administer editorial notes'
-  description: 'Change the notes settings, and delete any note or reply, on any content.'
+  description: 'Change the notes settings, and see and delete any note or reply on any content, including notes on content and fields the user cannot otherwise see, so orphaned notes can be cleaned up.'
   restrict access: true
 
 access editorial notes:
   title: 'Use editorial notes'
-  description: 'See, add, reply to, react to, resolve and reopen notes on content the user can edit. Users who cannot edit a piece of content never see its notes.'
+  description: 'See, add, reply to, react to, resolve and reopen notes on content the user can edit. A note is as private as its text: users who cannot edit the content, or cannot see the field a note is on, never see that note.'
 
 view editorial notes overview:
   title: 'View the notes overview'
-  description: 'See the overview of notes on all content, including content the user cannot edit. The overview shows the quoted text and who wrote each note.'
+  description: 'See the overview of notes on content the user can view, including content they cannot edit. The overview shows the quoted text and who wrote each note; notes on fields the user cannot see are left out.'
   restrict access: true
 
 publish with open editorial notes:

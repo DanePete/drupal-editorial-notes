@@ -12,6 +12,7 @@ use Drupal\Core\Entity\EntityFieldManagerInterface;
 use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Session\AccountInterface;
+use Drupal\workspaces\WorkspaceManagerInterface;
 
 /**
  * Answers which content can carry notes, and who may use notes on it.
@@ -29,6 +30,7 @@ class NoteHosts {
   public function __construct(
     protected EntityTypeManagerInterface $entityTypeManager,
     protected EntityFieldManagerInterface $entityFieldManager,
+    protected ?WorkspaceManagerInterface $workspaceManager = NULL,
   ) {}
 
   /**
@@ -67,6 +69,20 @@ class NoteHosts {
   }
 
   /**
+   * Loads several pieces of content of one type into the entity cache.
+   *
+   * @param string $entity_type_id
+   *   The entity type.
+   * @param int[] $entity_ids
+   *   The IDs.
+   */
+  public function loadMultiple(string $entity_type_id, array $entity_ids): void {
+    foreach (array_chunk(array_values(array_unique($entity_ids)), 200) as $chunk) {
+      $this->entityTypeManager->getStorage($entity_type_id)->loadMultiple($chunk);
+    }
+  }
+
+  /**
    * Loads the content a note is on, in the note's translation.
    */
   public function loadForThread(NoteThreadInterface $thread): ?ContentEntityInterface {
@@ -93,6 +109,35 @@ class NoteHosts {
   }
 
   /**
+   * Returns the content's fields that can carry notes, as it has them now.
+   *
+   * A field removed from the content's bundle drops out here at once, so its
+   * notes stop showing and stop counting for the publishing gate before the
+   * clean-up queue deletes them.
+   *
+   * @param \Drupal\Core\Entity\ContentEntityInterface $host
+   *   The content.
+   * @param \Drupal\Core\Session\AccountInterface|null $account
+   *   Only the fields this account can see, or NULL for all of them.
+   *
+   * @return string[]
+   *   Field names.
+   */
+  public function noteFields(ContentEntityInterface $host, ?AccountInterface $account = NULL): array {
+    $names = [];
+    foreach ($host->getFieldDefinitions() as $name => $definition) {
+      if (!in_array($definition->getType(), self::TEXT_FIELD_TYPES, TRUE)) {
+        continue;
+      }
+      if ($account && !$this->fieldAccess($host, (string) $name, $account)->isAllowed()) {
+        continue;
+      }
+      $names[] = (string) $name;
+    }
+    return $names;
+  }
+
+  /**
    * Returns the language code a new note on a field is stored under.
    */
   public function threadLangcode(ContentEntityInterface $host, string $field_name): string {
@@ -114,14 +159,103 @@ class NoteHosts {
   }
 
   /**
+   * Whether a workspace other than Live is active.
+   *
+   * Notes are not workspace-aware: there is one set, on the live content. In
+   * a workspace the text differs from what the notes were anchored to, so
+   * notes are not offered there at all, and nothing done in a workspace
+   * rewrites a live note's anchor.
+   */
+  public function inWorkspace(): bool {
+    return $this->workspaceManager?->hasActiveWorkspace() ?? FALSE;
+  }
+
+  /**
    * Checks whether an account may use notes on a piece of content.
    *
    * Notes are part of editing: someone who cannot edit the content never sees
-   * its notes, whatever their notes permissions.
+   * its notes, whatever their notes permissions. A note also shares the
+   * access of the field it is on, in the note's translation: seeing it takes
+   * view access to the field, and changing it (replying, resolving, moving,
+   * deleting) takes edit access as well. So a field restricted by a
+   * field-access module keeps its notes as private as its text.
+   *
+   * @param \Drupal\Core\Entity\ContentEntityInterface $host
+   *   The content, in the translation the note is on.
+   * @param \Drupal\Core\Session\AccountInterface $account
+   *   The account.
+   * @param string|null $field_name
+   *   The field the note is on, or NULL to ask about the content as a whole:
+   *   whether the account may open its notes at all.
+   * @param string $operation
+   *   The operation: "view" to see a note, "update" to change one.
    */
-  public function access(ContentEntityInterface $host, AccountInterface $account): AccessResultInterface {
-    return AccessResult::allowedIfHasPermissions($account, ['access editorial notes', 'administer editorial notes'], 'OR')
+  public function access(ContentEntityInterface $host, AccountInterface $account, ?string $field_name = NULL, string $operation = 'view'): AccessResultInterface {
+    if ($this->workspaceManager) {
+      if ($this->inWorkspace()) {
+        return AccessResult::forbidden('Notes are not available in a workspace.')->addCacheContexts(['workspace']);
+      }
+      $result = AccessResult::allowed()->addCacheContexts(['workspace']);
+    }
+    else {
+      $result = AccessResult::allowed();
+    }
+    $result = $result
+      ->andIf(AccessResult::allowedIfHasPermissions($account, ['access editorial notes', 'administer editorial notes'], 'OR'))
       ->andIf($host->access('update', $account, TRUE));
+    if ($field_name === NULL || !$result->isAllowed()) {
+      return $result;
+    }
+    return $result->andIf($this->fieldAccess($host, $field_name, $account, $operation));
+  }
+
+  /**
+   * Whether a listing of notes, such as the overview, may show a note.
+   *
+   * Administrators of notes see every note. Anyone else sees a note they
+   * could open on the edit form, or, with the overview permission, a note on
+   * content and a field they can view, which the permission extends to
+   * content they cannot edit. A note on deleted content, or on a field the
+   * content no longer has, shows to administrators only.
+   */
+  public function canSeeInListing(NoteThreadInterface $thread, AccountInterface $account): bool {
+    if ($account->hasPermission('administer editorial notes')) {
+      return TRUE;
+    }
+    $host = $this->loadForThread($thread);
+    if (!$host || !$this->fieldAccess($host, $thread->getFieldName(), $account)->isAllowed()) {
+      return FALSE;
+    }
+    if ($account->hasPermission('view editorial notes overview') && $host->access('view', $account)) {
+      return TRUE;
+    }
+    return $thread->access('view', $account);
+  }
+
+  /**
+   * Checks an account's access to the field a note is on.
+   *
+   * @param \Drupal\Core\Entity\ContentEntityInterface $host
+   *   The content, in the note's translation.
+   * @param string $field_name
+   *   The field.
+   * @param \Drupal\Core\Session\AccountInterface $account
+   *   The account.
+   * @param string $operation
+   *   The operation: "view" needs view access to the field, "update" view
+   *   and edit access.
+   */
+  public function fieldAccess(ContentEntityInterface $host, string $field_name, AccountInterface $account, string $operation = 'view'): AccessResultInterface {
+    if (!$this->isNotableField($host, $field_name)) {
+      return AccessResult::forbidden('The field this note is on is no longer part of the content.')
+        ->addCacheableDependency($host);
+    }
+    $items = $host->get($field_name);
+    $result = $items->access('view', $account, TRUE);
+    if ($operation !== 'view') {
+      $result = $result->andIf($items->access('edit', $account, TRUE));
+    }
+    return $result;
   }
 
 }

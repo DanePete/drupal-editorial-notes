@@ -65,17 +65,31 @@ class NoteManager {
   /**
    * Builds a query for the notes that show on a translation's edit form.
    *
+   * Only notes on fields the content still has count: a field removed from
+   * the bundle takes its notes out of sight, and out of the publishing gate,
+   * at once. Given an account, only notes on fields it can see count.
+   *
    * @param \Drupal\Core\Entity\ContentEntityInterface $host
    *   The translation.
    * @param bool|null $resolved
    *   TRUE or FALSE for resolved or open notes, NULL for both.
+   * @param \Drupal\Core\Session\AccountInterface|null $account
+   *   Only the notes on fields this account can see, or NULL for all.
    */
-  public function threadQuery(ContentEntityInterface $host, ?bool $resolved): QueryInterface {
+  public function threadQuery(ContentEntityInterface $host, ?bool $resolved, ?AccountInterface $account = NULL): QueryInterface {
     $query = $this->threadStorage()->getQuery()
       ->accessCheck(FALSE)
       ->condition('entity_type', $host->getEntityTypeId())
       ->condition('entity_id', (int) $host->id())
       ->condition('entity_langcode', $this->hosts->visibleLangcodes($host), 'IN');
+    $fields = $this->hosts->noteFields($host, $account);
+    if ($fields) {
+      $query->condition('field_name', $fields, 'IN');
+    }
+    else {
+      // No field to show notes for; IDs start at 1, so this matches nothing.
+      $query->condition('id', 0);
+    }
     if ($resolved !== NULL) {
       $query->condition('resolved', (int) $resolved);
     }
@@ -91,12 +105,14 @@ class NoteManager {
    *   Whether to load resolved notes rather than open ones.
    * @param int $offset
    *   Resolved notes are paged; where to start.
+   * @param \Drupal\Core\Session\AccountInterface|null $account
+   *   Only the notes on fields this account can see, or NULL for all.
    *
    * @return \Drupal\editorial_notes\NoteThreadInterface[]
    *   Open notes oldest first, or one page of resolved notes newest first.
    */
-  public function loadThreads(ContentEntityInterface $host, bool $resolved = FALSE, int $offset = 0): array {
-    $query = $this->threadQuery($host, $resolved);
+  public function loadThreads(ContentEntityInterface $host, bool $resolved = FALSE, int $offset = 0, ?AccountInterface $account = NULL): array {
+    $query = $this->threadQuery($host, $resolved, $account);
     if ($resolved) {
       $query->sort('resolved_time', 'DESC')->sort('id', 'DESC')->range($offset, self::RESOLVED_PAGE_SIZE);
     }
@@ -118,9 +134,16 @@ class NoteManager {
 
   /**
    * Counts the notes on a translation, as its edit form shows them.
+   *
+   * @param \Drupal\Core\Entity\ContentEntityInterface $host
+   *   The translation.
+   * @param bool|null $resolved
+   *   TRUE or FALSE for resolved or open notes, NULL for both.
+   * @param \Drupal\Core\Session\AccountInterface|null $account
+   *   Only the notes on fields this account can see, or NULL for all.
    */
-  public function countThreads(ContentEntityInterface $host, ?bool $resolved): int {
-    return (int) $this->threadQuery($host, $resolved)->count()->execute();
+  public function countThreads(ContentEntityInterface $host, ?bool $resolved, ?AccountInterface $account = NULL): int {
+    return (int) $this->threadQuery($host, $resolved, $account)->count()->execute();
   }
 
   /**
@@ -128,6 +151,41 @@ class NoteManager {
    */
   public function countOpen(ContentEntityInterface $host): int {
     return $this->countThreads($host, FALSE);
+  }
+
+  /**
+   * Returns who started the open notes an account cannot see.
+   *
+   * @param \Drupal\Core\Entity\ContentEntityInterface $host
+   *   The translation.
+   * @param \Drupal\Core\Session\AccountInterface $account
+   *   The account; notes on fields it can see are left out, unless it cannot
+   *   use notes on this content at all.
+   * @param bool $can_see_notes
+   *   Whether the account can use notes on the content.
+   *
+   * @return int[]
+   *   User IDs, at most 20, oldest note first; 0 for a deleted account.
+   */
+  public function hiddenOpenNoteOwners(ContentEntityInterface $host, AccountInterface $account, bool $can_see_notes): array {
+    $all = $this->hosts->noteFields($host);
+    $hidden = $can_see_notes ? array_values(array_diff($all, $this->hosts->noteFields($host, $account))) : $all;
+    if (!$hidden) {
+      return [];
+    }
+    $rows = $this->threadStorage()->getAggregateQuery()
+      ->accessCheck(FALSE)
+      ->condition('entity_type', $host->getEntityTypeId())
+      ->condition('entity_id', (int) $host->id())
+      ->condition('entity_langcode', $this->hosts->visibleLangcodes($host), 'IN')
+      ->condition('field_name', $hidden, 'IN')
+      ->condition('resolved', 0)
+      ->groupBy('uid')
+      ->aggregate('id', 'MIN')
+      ->sortAggregate('id', 'MIN', 'ASC')
+      ->range(0, 20)
+      ->execute();
+    return array_map(static fn (array $row): int => (int) $row['uid'], $rows);
   }
 
   /**
@@ -186,7 +244,7 @@ class NoteManager {
     if ($this->countThreads($host, NULL) >= self::MAX_THREADS_PER_HOST) {
       throw new NoteValidationException(new TranslatableMarkup('This content already has @count notes, the most it can hold. Delete resolved notes to make room.', ['@count' => self::MAX_THREADS_PER_HOST]));
     }
-    $mentioned = $this->mentions->filter($host, $mention_ids, $body, $account);
+    $mentioned = $this->mentions->filter($host, $mention_ids, $body, $account, $field_name);
 
     $thread = $this->threadStorage()->create([
       'uid' => $account->id(),
@@ -230,7 +288,7 @@ class NoteManager {
     if ($count >= self::MAX_MESSAGES_PER_THREAD) {
       throw new NoteValidationException(new TranslatableMarkup('This note has @count messages, the most it can hold. Start a new note to carry on.', ['@count' => self::MAX_MESSAGES_PER_THREAD]));
     }
-    $mentioned = $this->mentions->filter($host, $mention_ids, $body, $account);
+    $mentioned = $this->mentions->filter($host, $mention_ids, $body, $account, $thread->getFieldName());
 
     $message = $this->messageStorage()->create([
       'thread' => $thread->id(),
@@ -267,7 +325,7 @@ class NoteManager {
     $host = $this->requireHost($thread);
     $body = $this->validateBody($body);
     $before = $message->getMentionedUserIds();
-    $mentioned = $this->mentions->filter($host, $mention_ids, $body, $account);
+    $mentioned = $this->mentions->filter($host, $mention_ids, $body, $account, $thread->getFieldName());
     if ($body === $message->getBody() && array_keys($mentioned) === $before) {
       return;
     }
@@ -276,6 +334,7 @@ class NoteManager {
       ->setEdited(TRUE)
       ->save();
     $added = array_diff_key($mentioned, array_flip($before));
+    $this->eventDispatcher->dispatch(new NoteMessageEvent($message, $thread, $account, $added, FALSE), EditorialNotesEvents::MESSAGE_UPDATE);
     if ($added) {
       $this->notifier->mentionsAdded($thread, $message, $host, $added, $account);
     }
@@ -309,6 +368,9 @@ class NoteManager {
     if ($thread && $this->isFirstMessage($message)) {
       $this->deleteThread($thread, $account);
       return TRUE;
+    }
+    if ($thread) {
+      $this->eventDispatcher->dispatch(new NoteMessageEvent($message, $thread, $account, [], FALSE), EditorialNotesEvents::MESSAGE_DELETE);
     }
     $message->delete();
     return FALSE;
@@ -371,6 +433,7 @@ class NoteManager {
     $thread->setSyncing(TRUE);
     $thread->save();
     $thread->setSyncing(FALSE);
+    $this->eventDispatcher->dispatch(new NoteThreadEvent($thread, $account), EditorialNotesEvents::THREAD_MOVE);
   }
 
   /**
@@ -378,27 +441,35 @@ class NoteManager {
    *
    * The editor knows where each open note's passage ended up after every
    * edit made in this session, so its report replaces the stored anchors and
-   * ties them to the revision just saved. Entries are untrusted form input:
-   * anything that does not describe an open note on this content's notable
-   * fields is skipped.
+   * ties them to the revision just saved. Entries are untrusted form input,
+   * and each is checked on its own: one that does not describe an open note
+   * on this content, on a field the account may change, is skipped and the
+   * rest still apply.
+   *
+   * Nothing is stored from a workspace: notes belong to the live content,
+   * and the workspace's text is not what they are anchored to.
    *
    * @param \Drupal\Core\Entity\ContentEntityInterface $host
    *   The translation just saved.
    * @param mixed $payload
    *   Decoded JSON: note UUID => ['field', 'delta', 'anchor', 'detached'].
+   * @param \Drupal\Core\Session\AccountInterface|null $account
+   *   Who saved the content: only notes they may change are updated. NULL
+   *   for code that has already decided, which updates any open note.
    *
    * @return int
    *   How many notes were updated.
    */
-  public function applyAnchors(ContentEntityInterface $host, mixed $payload): int {
-    if (!is_array($payload) || !$payload) {
+  public function applyAnchors(ContentEntityInterface $host, mixed $payload, ?AccountInterface $account = NULL): int {
+    if (!is_array($payload) || !$payload || $this->hosts->inWorkspace()) {
       return 0;
     }
     $revision_id = $this->revisionId($host);
     $by_uuid = [];
-    foreach ($this->loadThreads($host) as $thread) {
+    foreach ($this->loadThreads($host, FALSE, 0, $account) as $thread) {
       $by_uuid[(string) $thread->uuid()] = $thread;
     }
+    $editable = [];
     $updated = 0;
     $skipped = 0;
     foreach ($payload as $uuid => $entry) {
@@ -407,10 +478,18 @@ class NoteManager {
         $skipped++;
         continue;
       }
+      $field_name = $thread->getFieldName();
+      if ($account) {
+        $editable[$field_name] ??= $this->hosts->fieldAccess($host, $field_name, $account, 'update')->isAllowed();
+        if (!$editable[$field_name]) {
+          $skipped++;
+          continue;
+        }
+      }
       $delta = $entry['delta'] ?? $thread->getDelta();
-      if (($entry['field'] ?? NULL) !== $thread->getFieldName() || !is_int($delta) || $delta < 0) {
-        // A note only changes field through moveThread(), which checks the
-        // field; the save report may move it between items of its field.
+      // A note only changes field through moveThread(), which checks the
+      // field; the save report may move it between items of its field.
+      if (($entry['field'] ?? NULL) !== $field_name || !is_int($delta) || !$this->isValidDelta($host, $field_name, $delta)) {
         $skipped++;
         continue;
       }
@@ -428,7 +507,7 @@ class NoteManager {
           continue;
         }
       }
-      $thread->setLocation($thread->getFieldName(), $delta)->setHostRevisionId($revision_id);
+      $thread->setLocation($field_name, $delta)->setHostRevisionId($revision_id);
       if ($thread->hasTranslationChanges()) {
         $thread->setSyncing(TRUE);
         $thread->save();
@@ -444,6 +523,47 @@ class NoteManager {
       ]);
     }
     return $updated;
+  }
+
+  /**
+   * Moves a translation's notes to a new language code.
+   *
+   * When the language of the content's original is changed, its notes would
+   * otherwise stay under the old code, which no translation has any more.
+   *
+   * @param string $entity_type_id
+   *   The content's entity type.
+   * @param int $entity_id
+   *   The content's ID.
+   * @param string $from
+   *   The old language code.
+   * @param string $to
+   *   The new language code.
+   *
+   * @return int
+   *   How many notes moved.
+   */
+  public function changeHostLangcode(string $entity_type_id, int $entity_id, string $from, string $to): int {
+    if ($from === $to || in_array(NoteThreadInterface::SHARED_LANGCODE, [$from, $to], TRUE)) {
+      return 0;
+    }
+    $ids = $this->threadStorage()->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('entity_type', $entity_type_id)
+      ->condition('entity_id', $entity_id)
+      ->condition('entity_langcode', $from)
+      ->execute();
+    // Bounded by MAX_THREADS_PER_HOST.
+    foreach (array_chunk($ids, 50) as $chunk) {
+      foreach ($this->threadStorage()->loadMultiple($chunk) as $thread) {
+        assert($thread instanceof NoteThreadInterface);
+        $thread->set('entity_langcode', $to);
+        $thread->setSyncing(TRUE);
+        $thread->save();
+        $thread->setSyncing(FALSE);
+      }
+    }
+    return count($ids);
   }
 
   /**
@@ -534,13 +654,18 @@ class NoteManager {
    * @throws \Drupal\editorial_notes\Exception\NoteValidationException
    */
   protected function assertNotableField(ContentEntityInterface $host, string $field_name, int $delta, AccountInterface $account): void {
-    if (!$this->hosts->isNotableField($host, $field_name) || !$host->get($field_name)->access('edit', $account)) {
+    if (!$this->hosts->fieldAccess($host, $field_name, $account, 'update')->isAllowed() || !$this->isValidDelta($host, $field_name, $delta)) {
       throw new NoteValidationException(new TranslatableMarkup('Notes cannot be added to this field.'));
     }
+  }
+
+  /**
+   * Whether a field of the content can have an item at a delta.
+   */
+  protected function isValidDelta(ContentEntityInterface $host, string $field_name, int $delta): bool {
     $cardinality = $host->getFieldDefinition($field_name)?->getFieldStorageDefinition()->getCardinality() ?? 1;
-    if ($delta < 0 || ($cardinality > 0 && $delta >= $cardinality) || $delta > 1000) {
-      throw new NoteValidationException(new TranslatableMarkup('Notes cannot be added to this field.'));
-    }
+    // Unlimited fields are capped well inside the unsigned column.
+    return $delta >= 0 && $delta <= 1000 && ($cardinality < 1 || $delta < $cardinality);
   }
 
   /**

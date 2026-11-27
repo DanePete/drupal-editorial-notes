@@ -45,8 +45,11 @@
   font-size: 1.125rem;
 }
 
+/* The heading takes focus when the last note leaves the list; keyboard users
+   need to see where it went. */
 .editorial-notes__title:focus {
-  outline: none;
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
 }
 
 .editorial-notes__filters {

@@ -13,7 +13,7 @@
 ((Drupal, once) => {
   const { el, button, formatDate, shorten, renderBody, scrollWithin } =
     Drupal.editorialNotes.utils;
-  const { shortcut, notesError, uniqueId } = Drupal.editorialNotes.utils;
+  const { shortcut, notesError, uniqueId, plain } = Drupal.editorialNotes.utils;
   const { Composer } = Drupal.editorialNotes;
 
   /**
@@ -100,6 +100,27 @@
       }
       if (sidebar) {
         wrapper.classList.add('editorial-notes-region--sticky');
+      }
+    }
+
+    /**
+     * Opens the form sidebar the panel is in, when the theme has closed it.
+     *
+     * Core's Default Admin theme and Gin keep the form sidebar off-canvas on
+     * narrower screens, and either can be closed by the person. A note being
+     * started or opened must never go into a panel nobody can see, so the
+     * theme's own sidebar is opened, as its toggle would.
+     */
+    revealPanel() {
+      const hidden =
+        !this.panel.getClientRects().length ||
+        getComputedStyle(this.panel).visibility === 'hidden';
+      if (!hidden) {
+        return;
+      }
+      const sidebar = Drupal.adminSidebar || Drupal.ginSidebar;
+      if (sidebar && typeof sidebar.showSidebar === 'function') {
+        sidebar.showSidebar();
       }
     }
 
@@ -777,10 +798,12 @@
       if (thread.resolved && thread.resolvedBy) {
         context.append(
           el('p', { class: 'editorial-note__notice' }, [
-            Drupal.t('Resolved by @name, @when', {
-              '@name': thread.resolvedBy.name,
-              '@when': formatDate(thread.resolvedTime),
-            }),
+            plain(
+              Drupal.t('Resolved by @name, @when', {
+                '@name': thread.resolvedBy.name,
+                '@when': formatDate(thread.resolvedTime),
+              }),
+            ),
           ]),
         );
       }
@@ -855,9 +878,11 @@
       if (message.can.edit) {
         const edit = button(Drupal.t('Edit'), {
           class: 'editorial-notes__button--link',
-          'aria-label': Drupal.t('Edit message by @name', {
-            '@name': message.author.name,
-          }),
+          'aria-label': plain(
+            Drupal.t('Edit message by @name', {
+              '@name': message.author.name,
+            }),
+          ),
         });
         edit.addEventListener('click', () =>
           this.editMessage(thread, message, item),
@@ -869,9 +894,11 @@
           class: 'editorial-notes__button--link',
           'aria-label': message.first
             ? Drupal.t('Delete this note and its replies')
-            : Drupal.t('Delete message by @name', {
-                '@name': message.author.name,
-              }),
+            : plain(
+                Drupal.t('Delete message by @name', {
+                  '@name': message.author.name,
+                }),
+              ),
         });
         remove.addEventListener('click', () =>
           this.confirmDelete(thread, message, actions, remove),
@@ -914,19 +941,21 @@
         if (!current) {
           return;
         }
-        const label = current.mine
-          ? Drupal.formatPlural(
-              current.count,
-              '@reaction: you',
-              '@reaction: @count people, including you',
-              { '@reaction': reaction.label },
-            )
-          : Drupal.formatPlural(
-              current.count,
-              '@reaction: 1 person',
-              '@reaction: @count people',
-              { '@reaction': reaction.label },
-            );
+        const label = plain(
+          current.mine
+            ? Drupal.formatPlural(
+                current.count,
+                '@reaction: you',
+                '@reaction: @count people, including you',
+                { '@reaction': reaction.label },
+              )
+            : Drupal.formatPlural(
+                current.count,
+                '@reaction: 1 person',
+                '@reaction: @count people',
+                { '@reaction': reaction.label },
+              ),
+        );
         const chip = button(
           '',
           {
@@ -988,16 +1017,27 @@
           );
           palette.append(option);
         });
+        // A press anywhere outside the palette or its toggle closes it.
+        const outside = (event) => {
+          if (!group.contains(event.target)) {
+            // eslint-disable-next-line no-use-before-define
+            close();
+          }
+        };
         const close = () => {
           palette.hidden = true;
           toggle.setAttribute('aria-expanded', 'false');
+          document.removeEventListener('pointerdown', outside, true);
         };
         toggle.addEventListener('click', () => {
           const opening = palette.hidden;
           palette.hidden = !opening;
           toggle.setAttribute('aria-expanded', String(opening));
           if (opening) {
+            document.addEventListener('pointerdown', outside, true);
             palette.querySelector('button').focus();
+          } else {
+            document.removeEventListener('pointerdown', outside, true);
           }
         });
         palette.addEventListener('keydown', (event) => {
@@ -1118,6 +1158,7 @@
         Drupal.announce(Drupal.t('Select some text to add a note to.'));
         return;
       }
+      this.revealPanel();
       this.setFilter('open');
       this.lastEditor = editor;
       const previous = this.newComposer;
@@ -1131,6 +1172,7 @@
       const composer = new Composer(this, {
         label: Drupal.t('New note'),
         submitLabel: Drupal.t('Post note'),
+        field: editor.field,
         text,
         mentions: previous
           ? [...previous.mentions].map(([uid, name]) => ({ uid, name }))
@@ -1197,6 +1239,7 @@
       const composer = new Composer(this, {
         label: Drupal.t('Reply'),
         submitLabel: Drupal.t('Post reply'),
+        field: thread.field,
         onSubmit: async (body, mentions) => {
           const data = await this.request(
             'POST',
@@ -1250,6 +1293,7 @@
       const composer = new Composer(this, {
         label: Drupal.t('Edit message'),
         submitLabel: Drupal.t('Save'),
+        field: thread.field,
         text: message.body,
         mentions: message.mentions,
         onSubmit: async (body, mentions) => {
@@ -1645,6 +1689,7 @@
      *   The note's UUID.
      */
     focusThreadInPanel(uuid) {
+      this.revealPanel();
       this.setFilter('open');
       this.setActive(uuid);
       const item = this.itemFor(uuid);
@@ -1696,6 +1741,7 @@
         this.setFilter('resolved');
       }
       this.render();
+      this.revealPanel();
       this.setActive(uuid);
       const highlight = document.querySelector(
         `.ck-editor__editable [data-editorial-note="${CSS.escape(uuid)}"]`,
@@ -1728,27 +1774,33 @@
     /**
      * Returns people to mention, from the server or the cache.
      *
+     * Only people who can see the field are suggested, so the field is part
+     * of the request.
+     *
      * @param {string} query
      *   What was typed after "@".
+     * @param {string} field
+     *   The field the note is on.
      *
      * @return {Promise<Array<{uid: number, name: string}>>}
      *   The suggestions.
      */
-    async suggest(query) {
-      if (!this.suggestionCache.has(query)) {
+    async suggest(query, field) {
+      const key = `${field}\n${query}`;
+      if (!this.suggestionCache.has(key)) {
         const separator = this.config.urls.mentions.includes('?') ? '&' : '?';
         this.suggestionCache.set(
-          query,
+          key,
           this.request(
             'GET',
-            `${this.config.urls.mentions}${separator}q=${encodeURIComponent(query)}`,
+            `${this.config.urls.mentions}${separator}field=${encodeURIComponent(field)}&q=${encodeURIComponent(query)}`,
           ).then((data) => data.suggestions || []),
         );
       }
       try {
-        return await this.suggestionCache.get(query);
+        return await this.suggestionCache.get(key);
       } catch (error) {
-        this.suggestionCache.delete(query);
+        this.suggestionCache.delete(key);
         throw error;
       }
     }

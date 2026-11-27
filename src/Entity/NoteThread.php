@@ -54,6 +54,9 @@ use Drupal\user\UserInterface;
   admin_permission: 'administer editorial notes',
   base_table: 'editorial_note_thread',
   internal: TRUE,
+  // Who may see a note depends on the person, not just their permissions:
+  // edit access to the content and view access to its field.
+  list_cache_contexts: ['user'],
   label_count: [
     'singular' => '@count editorial note',
     'plural' => '@count editorial notes',

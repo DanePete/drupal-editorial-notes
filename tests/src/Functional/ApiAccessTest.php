@@ -8,6 +8,7 @@ use Drupal\Core\Session\AccountInterface;
 use Drupal\editorial_notes\Controller\NotesApiController;
 use Drupal\editorial_notes\NoteMessageInterface;
 use Drupal\editorial_notes\NoteThreadInterface;
+use Drupal\editorial_notes_test\Hook\TestHooks;
 use Drupal\node\NodeInterface;
 use Drupal\Tests\BrowserTestBase;
 use Drupal\Tests\editorial_notes\Traits\EditorialNotesTestTrait;
@@ -30,7 +31,7 @@ class ApiAccessTest extends BrowserTestBase {
   /**
    * {@inheritdoc}
    */
-  protected static $modules = ['node', 'ckeditor5', 'editorial_notes'];
+  protected static $modules = ['node', 'ckeditor5', 'editorial_notes', 'editorial_notes_test'];
 
   /**
    * {@inheritdoc}
@@ -114,9 +115,14 @@ class ApiAccessTest extends BrowserTestBase {
     $this->assertTrue($data['threads'][0]['messages'][0]['can']['edit']);
     $this->assertFalse($data['threads'][0]['messages'][1]['can']['edit'], 'Not someone else\'s message.');
 
-    $response = $this->call('GET', $mentions . '?q=north', NULL, 'editor');
+    $response = $this->call('GET', $mentions . '?field=body&q=north', NULL, 'editor');
     $this->assertSame(200, $response->getStatusCode());
     $this->assertSame(['northwind_reviewer'], array_column($this->json($response)['suggestions'], 'name'));
+    // Suggestions are for one field, which must be named and visible.
+    foreach (['?q=north', '?field=title&q=north'] as $query) {
+      $this->assertSame(422, $this->call('GET', $mentions . $query, NULL, 'editor')->getStatusCode(), $query);
+    }
+    $this->assertSame(400, $this->call('GET', $mentions . '?field[]=body&q=north', NULL, 'editor')->getStatusCode());
 
     // Bad hosts are refused, never an error.
     $bad_hosts = [
@@ -239,6 +245,69 @@ class ApiAccessTest extends BrowserTestBase {
     $this->assertSame(200, $response->getStatusCode());
     $this->assertSame((string) $this->thread->uuid(), $this->json($response)['deleted']);
     $this->assertSame(404, $this->call('DELETE', $first_path, NULL, 'editor')->getStatusCode());
+  }
+
+  /**
+   * A field hidden from someone hides its notes on every endpoint.
+   */
+  public function testFieldAccess(): void {
+    $this->addTextField();
+    $node = $this->container->get('entity_type.manager')->getStorage('node')->loadUnchanged((int) $this->node->id());
+    assert($node instanceof NodeInterface);
+    $this->node = $node;
+    $this->node->set('field_legal', ['value' => '<p>Settlement is 4.2 million.</p>', 'format' => 'notes_html'])->save();
+    $legal = $this->startNoteOn($this->node, 'field_legal', 'Settlement is 4.2 million', $this->people['editor']);
+    $messages = $this->container->get('editorial_notes.manager')->loadMessages([(int) $legal->id()])[(int) $legal->id()];
+    $message = reset($messages);
+    assert($message instanceof NoteMessageInterface);
+    $this->container->get('state')->set(TestHooks::FIELD_ACCESS, ['field_legal' => ['view' => [(int) $this->people['reviewer']->id()]]]);
+
+    $response = $this->call('GET', $this->hostPath('threads'), NULL, 'reviewer');
+    $this->assertSame(200, $response->getStatusCode());
+    $body = (string) $response->getBody();
+    $this->assertStringNotContainsString('Settlement', $body);
+    $this->assertStringNotContainsString('counsel', $body);
+    $this->assertSame(['open' => 1, 'resolved' => 0], $this->json($response)['counts']);
+    $editor_view = $this->json($this->call('GET', $this->hostPath('threads'), NULL, 'editor'));
+    $this->assertSame(['open' => 2, 'resolved' => 0], $editor_view['counts']);
+
+    $id = $legal->id();
+    foreach ([
+      ['POST', "/editorial-notes/thread/$id/messages", ['body' => 'Saw it', 'mentions' => []]],
+      ['POST', "/editorial-notes/thread/$id/status", ['resolved' => TRUE]],
+      [
+        'POST',
+        "/editorial-notes/thread/$id/anchor",
+        ['field' => 'body', 'delta' => 0, 'langcode' => 'en', 'anchor' => ['exact' => 'lazy dog']],
+      ],
+      ['DELETE', "/editorial-notes/thread/$id", NULL],
+      ['POST', "/editorial-notes/message/{$message->id()}/reactions", ['reaction' => 'thumbs_up', 'on' => TRUE]],
+      ['PATCH', "/editorial-notes/message/{$message->id()}", ['body' => 'Changed']],
+      ['DELETE', "/editorial-notes/message/{$message->id()}", NULL],
+    ] as [$method, $path, $data]) {
+      $response = $this->call($method, $path, $data, 'reviewer');
+      $this->assertSame(403, $response->getStatusCode(), "$method $path");
+      $this->assertStringNotContainsString('Settlement', (string) $response->getBody());
+    }
+    $mentions = $this->hostPath('mentions');
+    $this->assertSame(422, $this->call('GET', $mentions . '?field=field_legal&q=acme', NULL, 'reviewer')->getStatusCode());
+    // And the editor cannot mention the reviewer on that field.
+    $this->assertSame([], $this->json($this->call('GET', $mentions . '?field=field_legal&q=north', NULL, 'editor'))['suggestions']);
+  }
+
+  /**
+   * One broken character in a request costs that character, not the request.
+   */
+  public function testBrokenSurrogates(): void {
+    // Half an emoji at the start of the prefix and the end of the suffix,
+    // as a browser that cuts text by code unit would send them.
+    $raw = '{"field":"body","delta":0,"anchor":{"exact":"lazy dog","prefix":"\ude80 over the ","suffix":". \ud83d","start":35,"end":43},"body":"Which dog? \ud83d\ude80","mentions":[]}';
+    $response = $this->call('POST', $this->hostPath('threads'), $raw, 'editor');
+    $this->assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+    $thread = $this->json($response)['thread'];
+    $this->assertSame("\u{FFFD} over the ", $thread['anchor']['prefix']);
+    $this->assertSame(". \u{FFFD}", $thread['anchor']['suffix']);
+    $this->assertSame('Which dog? 🚀', $thread['messages'][0]['body'], 'Whole pairs are kept.');
   }
 
   /**

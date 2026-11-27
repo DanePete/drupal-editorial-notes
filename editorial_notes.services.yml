@@ -8,6 +8,8 @@ services:
 
   editorial_notes.hosts:
     class: Drupal\editorial_notes\NoteHosts
+    # Workspaces is optional; see NoteHosts::inWorkspace().
+    arguments: ['@entity_type.manager', '@entity_field.manager', '@?workspaces.manager']
   Drupal\editorial_notes\NoteHosts: '@editorial_notes.hosts'
 
   editorial_notes.manager:
@@ -20,6 +22,9 @@ services:
 
   editorial_notes.notifier:
     class: Drupal\editorial_notes\Notifier
+    # Mail goes out after the response is sent; see Notifier::destruct().
+    tags:
+      - { name: needs_destruction }
   Drupal\editorial_notes\Notifier: '@editorial_notes.notifier'
 
   editorial_notes.normalizer:
@@ -37,6 +42,31 @@ services:
   editorial_notes.message_authors:
     class: Drupal\editorial_notes\MessageAuthorIndex
   Drupal\editorial_notes\MessageAuthorIndex: '@editorial_notes.message_authors'
+
+  editorial_notes.publish_gate:
+    class: Drupal\editorial_notes\PublishGate
+    arguments:
+      - '@config.factory'
+      - '@entity_type.manager'
+      - '@editorial_notes.hosts'
+      - '@editorial_notes.manager'
+      - '@?content_moderation.moderation_information'
+  Drupal\editorial_notes\PublishGate: '@editorial_notes.publish_gate'
+
+  editorial_notes.workspace_publish_gate:
+    class: Drupal\editorial_notes\EventSubscriber\WorkspacePublishGate
+    arguments:
+      - '@editorial_notes.publish_gate'
+      - '@editorial_notes.hosts'
+      - '@entity_type.manager'
+      - '@current_user'
+      - '@?workspaces.manager'
+    tags:
+      - { name: event_subscriber }
+
+  editorial_notes.mention_directory:
+    class: Drupal\editorial_notes\MentionDirectory
+  Drupal\editorial_notes\MentionDirectory: '@editorial_notes.mention_directory'
 
   editorial_notes.form_integration:
     class: Drupal\editorial_notes\Form\EntityFormIntegration

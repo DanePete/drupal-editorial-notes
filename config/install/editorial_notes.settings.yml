@@ -8,5 +8,6 @@ notify_mentions: true
 notify_participants: true
 notify_owner: false
 block_publishing: false
+gate_scope: everyone
 max_length: 5000
 purge_resolved_after: 0

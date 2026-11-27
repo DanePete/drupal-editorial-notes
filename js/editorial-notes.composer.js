@@ -16,7 +16,8 @@
      * @param {NotesController} controller
      *   The panel.
      * @param {object} options
-     *   label, submitLabel, text, mentions, onSubmit(text, mentionIds) and
+     *   label, submitLabel, field (the field the note is on, which limits who
+     *   can be mentioned), text, mentions, onSubmit(text, mentionIds) and
      *   onCancel().
      */
     constructor(controller, options) {
@@ -194,7 +195,7 @@
     async fetchSuggestions(query) {
       let suggestions;
       try {
-        suggestions = await this.controller.suggest(query);
+        suggestions = await this.controller.suggest(query, this.options.field);
       } catch (error) {
         return;
       }

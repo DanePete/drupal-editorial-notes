@@ -93,6 +93,17 @@ class TranslationFormTest extends BrowserTestBase {
     sort($expected);
     $this->assertSame($expected, $uuids);
     $this->assertNotContains((string) $english->uuid(), $uuids);
+
+    // A translation being added has no notes yet: the panel says so, and
+    // calls no endpoint that would refuse it.
+    ConfigurableLanguage::createFromLangcode('de')->save();
+    $this->drupalGet('de/node/' . $node->id() . '/translations/add/en/de');
+    $panel = $this->assertSession()->elementExists('css', '[data-editorial-notes-panel]');
+    $config = Json::decode((string) $panel->getAttribute('data-editorial-notes-config'));
+    $this->assertFalse($config['saved']);
+    $this->assertSame([], $config['urls']);
+    $this->assertSession()->elementTextContains('css', '[data-editorial-notes-panel]', 'You can add notes once this translation has been saved.');
+    $this->assertSession()->fieldNotExists('editorial_notes_anchors');
   }
 
 }

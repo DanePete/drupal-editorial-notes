@@ -7,6 +7,7 @@ namespace Drupal\Tests\editorial_notes\FunctionalJavascript;
 use Behat\Mink\Driver\Selenium2Driver;
 use Behat\Mink\Element\NodeElement;
 use Drupal\FunctionalJavascriptTests\WebDriverTestBase;
+use Drupal\Core\Test\AssertMailTrait;
 use Drupal\Tests\editorial_notes\Traits\EditorialNotesTestTrait;
 use Drupal\user\UserInterface;
 
@@ -15,6 +16,7 @@ use Drupal\user\UserInterface;
  */
 abstract class EditorialNotesJavascriptTestBase extends WebDriverTestBase {
 
+  use AssertMailTrait;
   use EditorialNotesTestTrait;
 
   /**
@@ -254,6 +256,31 @@ JS);
   return el.tagName.toLowerCase() + (el.className ? '.' + String(el.className).split(' ').join('.') : '');
 })()
 JS);
+  }
+
+  /**
+   * Waits for emails to be sent, which happens after the response.
+   *
+   * @param array<string, mixed> $filter
+   *   Keys and values the emails must have.
+   * @param int $count
+   *   How many to wait for.
+   *
+   * @return array<int, array<string, mixed>>
+   *   The emails.
+   */
+  protected function waitForMails(array $filter, int $count): array {
+    $deadline = microtime(TRUE) + static::WAIT / 1000;
+    do {
+      $this->container->get('state')->resetCache();
+      $mails = $this->getMails($filter);
+      if (count($mails) >= $count) {
+        return $mails;
+      }
+      // Poll the condition; the wait ends as soon as the emails are there.
+      usleep(100000);
+    } while (microtime(TRUE) < $deadline);
+    return $mails;
   }
 
 }
