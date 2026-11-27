@@ -49,7 +49,13 @@ class OpenNotesConstraintValidator extends ConstraintValidator implements Contai
     if (!$entity instanceof ContentEntityInterface) {
       return;
     }
-    $reason = $this->gate->checkSave($entity, $this->currentUser, (string) $value->getName());
+    $field_name = (string) $value->getName();
+    $reason = $this->gate->checkSave($entity, $this->currentUser, $field_name);
+    // The other translations saved with this one, from the field that
+    // publishes, so each save is reported once.
+    if ($reason === NULL && $field_name === $this->gate->publishingField($entity)) {
+      $reason = $this->gate->checkOtherTranslations($entity, $this->currentUser);
+    }
     if ($reason !== NULL) {
       // The gate words the message for this person; its arguments are plain
       // values, so the violation escapes them exactly once.

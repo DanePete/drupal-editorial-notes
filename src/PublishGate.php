@@ -9,6 +9,7 @@ use Drupal\content_moderation\ModerationInformationInterface;
 use Drupal\Component\Render\PlainTextOutput;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\ContentEntityInterface;
+use Drupal\Core\Entity\ContentEntityTypeInterface;
 use Drupal\Core\Entity\EntityPublishedInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Session\AccountInterface;
@@ -22,7 +23,11 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
  *   current default revision in storage and that translation of it is
  *   published. A translation the stored default revision lacks was not
  *   live, nor was anything saved from another revision: a forward draft, a
- *   revision being reverted to, a revision being made the default.
+ *   revision being reverted to, a revision being made the default. Two
+ *   saves of live content that start elsewhere still count as edits of it:
+ *   a copy that was loaded as the live revision and saved after a newer one
+ *   (an outdated copy), and an object rebuilt from values, which says no
+ *   revision it starts from and is judged against what is live now.
  * - It will be live when this save leaves it published as the default
  *   revision: a published moderation state under a workflow, or the
  *   Published flag on a default revision without one.
@@ -32,6 +37,9 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
  *
  * Open notes are counted under the stored language as well as the new one,
  * so changing the content's language in the same save changes nothing.
+ * Every translation a save takes live is judged, not just the one being
+ * edited: with Published shared across translations, publishing the
+ * original publishes them all.
  *
  * The paths that ask: the edit form, REST and JSON:API through a validation
  * constraint; Content Moderation's "Change to" control and the revision
@@ -56,13 +64,25 @@ class PublishGate {
    */
   public const BYPASS_PERMISSION = 'publish with open editorial notes';
 
+  /**
+   * Which translations of each loaded object were live when it was loaded.
+   *
+   * Keyed by the object, so a copy made later (a revert's new revision, a
+   * form's working copy) is never mistaken for it.
+   *
+   * @var \WeakMap<\Drupal\Core\Entity\ContentEntityInterface, array<string, bool>>
+   */
+  protected \WeakMap $loadedLive;
+
   public function __construct(
     protected ConfigFactoryInterface $configFactory,
     protected EntityTypeManagerInterface $entityTypeManager,
     protected NoteHosts $hosts,
     protected NoteManager $manager,
     protected ?ModerationInformationInterface $moderationInformation = NULL,
-  ) {}
+  ) {
+    $this->loadedLive = new \WeakMap();
+  }
 
   /**
    * Whether the gate is turned on.
@@ -90,21 +110,115 @@ class PublishGate {
    *   For the validation constraint, the field it sits on; the check then
    *   only answers for the field that publishes this content, so a moderated
    *   save is not reported twice. NULL for any save.
+   * @param \Drupal\Core\Entity\ContentEntityInterface|null $stored
+   *   The stored default revision, when the caller has loaded it already.
    *
    * @return \Drupal\Core\StringTranslation\TranslatableMarkup|null
    *   Why the save may not happen, or NULL when it may.
    */
-  public function checkSave(ContentEntityInterface $entity, AccountInterface $account, ?string $field_name = NULL): ?TranslatableMarkup {
+  public function checkSave(ContentEntityInterface $entity, AccountInterface $account, ?string $field_name = NULL, ?ContentEntityInterface $stored = NULL): ?TranslatableMarkup {
     // The existence check is one indexed query, so content without open notes
     // never loads its stored revision here.
     if (!$this->applies($entity) || !$this->manager->hasOpenNotes($entity->getEntityTypeId(), (int) $entity->id()) || !$this->willBeLive($entity, $field_name)) {
       return NULL;
     }
-    $stored = $this->storedDefault($entity);
+    $stored ??= $this->storedDefault($entity);
     if ($this->wasLive($entity, $stored)) {
       return NULL;
     }
     return $this->reason($entity, $account, $this->noteLangcodes($entity, $stored));
+  }
+
+  /**
+   * Checks the other translations a save takes live.
+   *
+   * Saving one translation saves them all. A translation whose stored version
+   * this save changes is judged by the same rule: new, any field different
+   * (untranslatable ones included, which core's change check can skip), or
+   * published along with the one being saved because Published is shared.
+   *
+   * @param \Drupal\Core\Entity\ContentEntityInterface $entity
+   *   The translation being saved.
+   * @param \Drupal\Core\Session\AccountInterface $account
+   *   Who is saving it.
+   * @param \Drupal\Core\Entity\ContentEntityInterface|null $stored
+   *   The stored default revision, when the caller has loaded it already.
+   *
+   * @return \Drupal\Core\StringTranslation\TranslatableMarkup|null
+   *   Why the save may not happen, naming the translation, or NULL.
+   */
+  public function checkOtherTranslations(ContentEntityInterface $entity, AccountInterface $account, ?ContentEntityInterface $stored = NULL): ?TranslatableMarkup {
+    if (!$this->applies($entity) || !$this->manager->hasOpenNotes($entity->getEntityTypeId(), (int) $entity->id())) {
+      return NULL;
+    }
+    $own = $entity->language()->getId();
+    $languages = $entity->getTranslationLanguages();
+    unset($languages[$own]);
+    if (!$languages) {
+      return NULL;
+    }
+    $stored ??= $this->storedDefault($entity);
+    // With Published shared, a published original publishes every translation.
+    $published_key = (string) $entity->getEntityType()->getKey('published');
+    $shared = $published_key !== '' && $entity->hasField($published_key) && !$entity->getFieldDefinition($published_key)?->isTranslatable();
+    $publishes_all = $shared && $this->willBeLive($entity);
+    foreach (array_keys($languages) as $langcode) {
+      $translation = $entity->getTranslation((string) $langcode);
+      if (!$publishes_all && !$this->changesStored($translation, $stored)) {
+        continue;
+      }
+      if (!$publishes_all && !$this->willBeLive($translation)) {
+        continue;
+      }
+      if ($this->wasLive($translation, $stored)) {
+        continue;
+      }
+      $langcodes = $this->noteLangcodes($translation, $stored);
+      if ($this->reason($translation, $account, $langcodes) !== NULL) {
+        return new TranslatableMarkup('Publishing this also publishes the @language translation, which has open notes (@count). Resolve them before publishing.', [
+          '@language' => $translation->language()->getName(),
+          '@count' => $this->manager->countOpen($translation, $langcodes),
+        ]);
+      }
+    }
+    return NULL;
+  }
+
+  /**
+   * Whether the gate could hold back a save of this content at all.
+   *
+   * It is on, the content is a kind notes are kept for, and some note on it
+   * is open: one indexed query, so other saves pay nothing more.
+   */
+  public function mayHold(ContentEntityInterface $entity): bool {
+    return $this->applies($entity) && $this->manager->hasOpenNotes($entity->getEntityTypeId(), (int) $entity->id());
+  }
+
+  /**
+   * Returns the field that publishes this content, for the constraint.
+   */
+  public function publishingField(ContentEntityInterface $entity): string {
+    return $this->moderationInformation?->isModeratedEntity($entity) ? 'moderation_state' : (string) $entity->getEntityType()->getKey('published');
+  }
+
+  /**
+   * Remembers which translations of loaded objects were live at load time.
+   *
+   * @param \Drupal\Core\Entity\ContentEntityInterface[] $entities
+   *   Objects just loaded from storage.
+   */
+  public function rememberLoaded(array $entities): void {
+    foreach ($entities as $entity) {
+      if (!$entity->getEntityType()->isRevisionable() || !$entity->isDefaultRevision()) {
+        continue;
+      }
+      $live = [];
+      foreach (array_keys($entity->getTranslationLanguages()) as $langcode) {
+        $translation = $entity->getTranslation((string) $langcode);
+        $live[(string) $langcode] = $translation instanceof EntityPublishedInterface && $translation->isPublished();
+      }
+      $this->loadedLive[$entity->getUntranslated()] = $live;
+    }
   }
 
   /**
@@ -185,16 +299,60 @@ class PublishGate {
     if ($stored === NULL) {
       return FALSE;
     }
+    $translation = $this->storedTranslation($entity, $stored);
+    if (!$translation instanceof EntityPublishedInterface || !$translation->isPublished()) {
+      return FALSE;
+    }
+    if (!$entity->getEntityType()->isRevisionable()) {
+      return TRUE;
+    }
+    $loaded = $entity->getLoadedRevisionId();
+    // An object rebuilt from values says no revision it starts from; it is
+    // judged against what is live now, as an edit of it.
+    if (empty($loaded) || (int) $loaded === (int) $stored->getRevisionId()) {
+      return TRUE;
+    }
     // A save that starts from any other revision than the live one puts other
-    // text live: a forward draft, a reverted revision, a promoted one.
-    if ($entity->getEntityType()->isRevisionable()) {
-      $loaded = $entity->getLoadedRevisionId();
-      if (empty($loaded) || (int) $loaded !== (int) $stored->getRevisionId()) {
-        return FALSE;
+    // text live: a forward draft, a reverted revision, a promoted one. The
+    // exception is an outdated copy: loaded as the live revision, published
+    // in this translation then, and saved after a newer one.
+    $live = $this->loadedLive[$entity->getUntranslated()] ?? NULL;
+    return $live !== NULL && !empty($live[$entity->language()->getId()]) && $this->isOutdatedCopy($entity, $stored);
+  }
+
+  /**
+   * Whether an object's loaded revision was superseded by the stored default.
+   *
+   * Only a revision older than the stored default can be an outdated copy of
+   * it; a revision saved later than the default is a forward draft.
+   */
+  protected function isOutdatedCopy(ContentEntityInterface $entity, ContentEntityInterface $stored): bool {
+    return (int) $entity->getLoadedRevisionId() < (int) $stored->getRevisionId();
+  }
+
+  /**
+   * Whether a translation differs from its stored version in any way.
+   *
+   * Unlike core's hasTranslationChanges(), untranslatable fields always
+   * count, and the comparison is with the stored default revision.
+   */
+  protected function changesStored(ContentEntityInterface $translation, ?ContentEntityInterface $stored): bool {
+    if ($stored === NULL || !$stored->hasTranslation($translation->language()->getId())) {
+      return TRUE;
+    }
+    $before = $stored->getTranslation($translation->language()->getId());
+    $entity_type = $translation->getEntityType();
+    $skip = $entity_type instanceof ContentEntityTypeInterface ? array_values($entity_type->getRevisionMetadataKeys()) : [];
+    $skip[] = (string) $entity_type->getKey('revision');
+    foreach ($translation->getFieldDefinitions() as $name => $definition) {
+      if ($definition->isComputed() || in_array($name, $skip, TRUE) || !$before->hasField($name)) {
+        continue;
+      }
+      if ($translation->get($name)->filterEmptyItems()->hasAffectingChanges($before->get($name)->filterEmptyItems(), $translation->language()->getId())) {
+        return TRUE;
       }
     }
-    $translation = $this->storedTranslation($entity, $stored);
-    return $translation instanceof EntityPublishedInterface && $translation->isPublished();
+    return FALSE;
   }
 
   /**

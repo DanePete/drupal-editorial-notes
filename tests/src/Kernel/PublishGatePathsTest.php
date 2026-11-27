@@ -233,6 +233,45 @@ class PublishGatePathsTest extends EditorialNotesKernelTestBase {
   }
 
   /**
+   * Saving an outdated copy of live content is an edit of live content.
+   *
+   * A copy loaded while it was the live revision and saved after a newer one
+   * replaces live content with live content. A revert of live content to an
+   * older revision is still a pending version, and is held back.
+   */
+  public function testOutdatedCopyOfLiveContent(): void {
+    $storage = $this->container->get('entity_type.manager')->getStorage('node');
+    $page = $this->createPage(TRUE);
+    $first_revision = (int) $page->getRevisionId();
+    $this->startNote($page, 'text', $this->editor);
+
+    $copy = $storage->loadUnchanged((int) $page->id());
+    $other = $storage->loadUnchanged((int) $page->id());
+    assert($copy instanceof NodeInterface && $other instanceof NodeInterface);
+    $other->setNewRevision();
+    $other->setTitle('Saved by someone else')->save();
+    $copy->setNewRevision();
+    $copy->setTitle('Saved from the outdated copy')->save();
+    $this->assertSame('Saved from the outdated copy', $this->reload($page)->label());
+
+    // Core's revision_default flag says the old revision was a default one,
+    // so it cannot tell a revert from an outdated copy; the gate does not use
+    // it.
+    $older = $storage->loadRevision($first_revision);
+    assert($older instanceof NodeInterface);
+    $this->assertTrue((bool) $older->wasDefaultRevision());
+    $this->assertSaveBlocked($storage->createRevision($older), 'This content has open notes (1)');
+
+    // An object rebuilt from values says no revision it starts from, and is
+    // judged against what is live now: an edit of live content.
+    $values = $this->reload($page)->toArray();
+    unset($values['vid']);
+    $rebuilt = $storage->create($values);
+    $rebuilt->enforceIsNew(FALSE);
+    $this->assertNull($this->container->get('editorial_notes.publish_gate')->checkSave($rebuilt, $this->editor));
+  }
+
+  /**
    * The bypass permission, and turning the gate off, let a save through.
    */
   public function testEscapeHatches(): void {

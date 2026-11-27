@@ -7,9 +7,7 @@ namespace Drupal\editorial_notes\Hook;
 use Drupal\Core\Database\Query\SelectInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Hook\Attribute\Hook;
-use Drupal\Core\Messenger\MessengerInterface;
 use Drupal\Core\Session\AccountInterface;
-use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\editorial_notes\NoteHosts;
 use Drupal\editorial_notes\NoteThreadInterface;
 use Drupal\views\ViewExecutable;
@@ -26,14 +24,13 @@ use Drupal\views\ViewExecutable;
  */
 class ViewsHooks {
 
-  use StringTranslationTrait;
-
   /**
    * The most notes checked for one listing.
    *
    * Only people who cannot see every note pay for the check; administrators
    * of notes skip it. Past this many notes matching the filters, the listing
-   * covers the first ones in its own order and says so.
+   * covers the first ones in its own order. It does not say so: a message
+   * would tell the viewer that many notes match, hidden ones included.
    */
   public const MAX_CHECKED = 10000;
 
@@ -41,7 +38,6 @@ class ViewsHooks {
     protected NoteHosts $hosts,
     protected AccountInterface $currentUser,
     protected EntityTypeManagerInterface $entityTypeManager,
-    protected MessengerInterface $messenger,
   ) {}
 
   /**
@@ -64,15 +60,11 @@ class ViewsHooks {
     }
     $base = (string) $view->storage->get('base_table');
     $candidates = clone $query;
-    $candidates->range(0, self::MAX_CHECKED + 1);
+    $candidates->range(0, self::MAX_CHECKED);
     $candidates->addField($base, 'id', 'editorial_notes_candidate_id');
     $ids = [];
     foreach ($candidates->execute() ?? [] as $row) {
       $ids[] = (int) $row->editorial_notes_candidate_id;
-    }
-    if (count($ids) > self::MAX_CHECKED) {
-      $ids = array_slice($ids, 0, self::MAX_CHECKED);
-      $this->messenger->addWarning($this->t('Only the first @count notes that match are listed. Narrow the filters to see others.', ['@count' => self::MAX_CHECKED]));
     }
     $visible = $this->visible(array_values(array_unique($ids)));
     // IDs start at 1, so 0 matches nothing when nothing is visible.

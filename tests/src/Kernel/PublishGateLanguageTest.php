@@ -66,6 +66,7 @@ class PublishGateLanguageTest extends EditorialNotesKernelTestBase {
       'use editorial transition create_new_draft',
       'use editorial transition publish',
       'edit any page content',
+      'view any unpublished content',
       'translate any entity',
     ] as $permission) {
       $role->grantPermission($permission);
@@ -161,6 +162,85 @@ class PublishGateLanguageTest extends EditorialNotesKernelTestBase {
     $this->assertSaveBlocked($reverted);
     $this->assertFalse($this->reload($page)->getTranslation('fr')->isPublished());
     $this->assertTrue($this->reload($page)->isPublished(), 'The original stays live.');
+  }
+
+  /**
+   * With Published shared, publishing the original publishes every translation.
+   *
+   * Core's own change check skips untranslatable fields on translations when
+   * the bundle hides them, so it is run both ways.
+   */
+  public function testSharedPublishedStatus(): void {
+    $this->shareField('page', 'status');
+    foreach ([TRUE, FALSE] as $hide) {
+      $this->container->get('content_translation.manager')->setBundleTranslationSettings('node', 'page', ['untranslatable_fields_hide' => $hide]);
+      $page = $this->createPage(FALSE);
+      $page->addTranslation('fr', [
+        'title' => 'Page',
+        'body' => ['value' => '<p>Le texte de la page.</p>', 'format' => 'notes_html'],
+      ])->save();
+      $this->startNote($this->reload($page)->getTranslation('fr'), 'texte', $this->editor);
+
+      $original = $this->reload($page);
+      $original->setPublished();
+      $this->assertTrue($original->getTranslation('fr')->isPublished(), 'Published is shared.');
+      $violations = $original->validate();
+      $this->assertCount(1, $violations, $hide ? 'Hidden' : 'Shown');
+      $this->assertSame('Publishing this also publishes the French translation, which has open notes (1). Resolve them before publishing.', (string) $violations->get(0)->getMessage());
+      $this->assertSaveBlocked($original);
+      $this->assertFalse($this->reload($page)->getTranslation('fr')->isPublished());
+    }
+  }
+
+  /**
+   * A translation published from the original's object is judged too.
+   */
+  public function testOtherTranslationPublishedInSameSave(): void {
+    $page = $this->createPage(FALSE);
+    $page->addTranslation('fr', [
+      'title' => 'Page',
+      'body' => ['value' => '<p>Le texte de la page.</p>', 'format' => 'notes_html'],
+      'status' => 0,
+    ])->save();
+    $this->startNote($this->reload($page)->getTranslation('fr'), 'texte', $this->editor);
+    $original = $this->reload($page);
+    $original->getTranslation('fr')->setPublished();
+    $this->assertSaveBlocked($original);
+    $this->assertFalse($this->reload($page)->getTranslation('fr')->isPublished());
+  }
+
+  /**
+   * Under Content Moderation with Published shared, the same holds.
+   *
+   * Each translation keeps its own moderation state, but Content Moderation
+   * writes the state's published flag to the shared field, so publishing the
+   * original makes a draft translation visible too.
+   */
+  public function testSharedPublishedStatusModerated(): void {
+    $this->shareField('article', 'status');
+    $article = $this->createArticle('<p>The quick brown fox.</p>', ['moderation_state' => 'draft']);
+    $article->addTranslation('fr', [
+      'title' => 'Notes de lancement',
+      'body' => ['value' => '<p>Le renard brun.</p>', 'format' => 'notes_html'],
+      'moderation_state' => 'draft',
+    ])->save();
+    $this->startNote($this->reload($article)->getTranslation('fr'), 'renard', $this->editor);
+
+    $original = $this->reload($article);
+    $original->set('moderation_state', 'published');
+    $violations = $original->validate();
+    $messages = array_map(static fn ($violation): string => (string) $violation->getMessage(), iterator_to_array($violations));
+    $this->assertContains('Publishing this also publishes the French translation, which has open notes (1). Resolve them before publishing.', $messages);
+    $this->assertSaveBlocked($original);
+    $this->assertFalse($this->reload($article)->getTranslation('fr')->isPublished());
+  }
+
+  /**
+   * Makes a base field shared across translations on one bundle.
+   */
+  protected function shareField(string $bundle, string $field_name): void {
+    $definitions = $this->container->get('entity_field.manager')->getBaseFieldDefinitions('node');
+    $definitions[$field_name]->getConfig($bundle)->setTranslatable(FALSE)->save();
   }
 
   /**

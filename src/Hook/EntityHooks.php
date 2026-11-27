@@ -15,6 +15,7 @@ use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Entity\Sql\SqlEntityStorageInterface;
 use Drupal\Core\Field\BaseFieldDefinition;
+use Drupal\Core\Field\FieldConfigInterface as FieldDefinitionConfigInterface;
 use Drupal\Core\Hook\Attribute\Hook;
 use Drupal\Core\Queue\QueueFactory;
 use Drupal\Core\Session\AccountInterface;
@@ -80,6 +81,33 @@ class EntityHooks {
   }
 
   /**
+   * Implements hook_entity_bundle_field_info_alter().
+   *
+   * A bundle that overrides the published field (a content type that is
+   * unpublished by default, or whose Published is not translated) gets a
+   * base field override, which does not carry constraints added to the base
+   * field. The gate's constraint is added to the override as well, or the
+   * form for that bundle would find out at save time.
+   *
+   * @param \Drupal\Core\Field\FieldDefinitionInterface[] $fields
+   *   The bundle field definitions.
+   * @param \Drupal\Core\Entity\EntityTypeInterface $entity_type
+   *   The entity type.
+   * @param string $bundle
+   *   The bundle.
+   */
+  #[Hook('entity_bundle_field_info_alter')]
+  public function bundleFieldInfoAlter(array &$fields, EntityTypeInterface $entity_type, string $bundle): void {
+    if (!$entity_type instanceof ContentEntityTypeInterface || !$entity_type->hasKey('published')) {
+      return;
+    }
+    $name = (string) $entity_type->getKey('published');
+    if (isset($fields[$name]) && $fields[$name] instanceof FieldDefinitionConfigInterface && !isset($fields[$name]->getConstraints()['EditorialNotesOpenNotes'])) {
+      $fields[$name]->addConstraint('EditorialNotesOpenNotes');
+    }
+  }
+
+  /**
    * Implements hook_entity_presave().
    *
    * The last line of the publishing gate. Forms, the moderation control, the
@@ -91,20 +119,40 @@ class EntityHooks {
    */
   #[Hook('entity_presave')]
   public function entityPresave(EntityInterface $entity): void {
-    if (!$entity instanceof ContentEntityInterface || $entity instanceof NoteThreadInterface || $entity instanceof NoteMessageInterface || !$this->gate->isOn()) {
+    if (!$entity instanceof ContentEntityInterface || $entity instanceof NoteThreadInterface || $entity instanceof NoteMessageInterface || !$this->gate->mayHold($entity)) {
       return;
     }
-    // Every translation that changed is saved with the entity.
-    foreach ($entity->getTranslationLanguages() as $langcode => $language) {
-      $translation = $entity->getTranslation((string) $langcode);
-      if (!$translation->hasTranslationChanges() && !$translation->isNewTranslation() && $langcode !== $entity->language()->getId()) {
-        continue;
-      }
-      $reason = $this->gate->checkSave($translation, $this->currentUser);
-      if ($reason !== NULL) {
-        throw new PublishingBlockedException($translation, $reason);
-      }
+    // One load of the stored default serves every translation's check.
+    $stored = $this->gate->storedDefault($entity);
+    $reason = $this->gate->checkSave($entity, $this->currentUser, NULL, $stored);
+    if ($reason !== NULL) {
+      throw new PublishingBlockedException($entity, $reason);
     }
+    // The other translations are saved too, and some may go live with this
+    // one, as when Published is shared across translations.
+    $reason = $this->gate->checkOtherTranslations($entity, $this->currentUser, $stored);
+    if ($reason !== NULL) {
+      throw new PublishingBlockedException($entity, $reason);
+    }
+  }
+
+  /**
+   * Implements hook_entity_load().
+   *
+   * Lets the gate tell an outdated copy of live content, loaded while it was
+   * live and saved after a newer revision, from a pending version.
+   *
+   * @param \Drupal\Core\Entity\EntityInterface[] $entities
+   *   The entities loaded.
+   * @param string $entity_type_id
+   *   Their entity type.
+   */
+  #[Hook('entity_load')]
+  public function entityLoad(array $entities, string $entity_type_id): void {
+    if (!$this->gate->isOn() || in_array($entity_type_id, ['editorial_note_thread', 'editorial_note_message'], TRUE) || !$this->hosts->isSupportedEntityType($entity_type_id)) {
+      return;
+    }
+    $this->gate->rememberLoaded(array_filter($entities, static fn ($entity): bool => $entity instanceof ContentEntityInterface));
   }
 
   /**

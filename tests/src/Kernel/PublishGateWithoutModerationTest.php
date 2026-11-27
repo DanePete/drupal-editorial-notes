@@ -58,4 +58,24 @@ class PublishGateWithoutModerationTest extends EditorialNotesKernelTestBase {
     $this->assertTrue($action->access($node, $publisher));
   }
 
+  /**
+   * A content type that overrides Published still has the gate on its form.
+   *
+   * Making a content type unpublished by default stores a base field
+   * override, which does not carry the base field's constraints.
+   */
+  public function testOverriddenPublishedField(): void {
+    $definitions = $this->container->get('entity_field.manager')->getBaseFieldDefinitions('node');
+    $definitions['status']->getConfig('article')->setDefaultValue(FALSE)->save();
+    $this->config('editorial_notes.settings')->set('block_publishing', TRUE)->save();
+    $this->actAs($this->editor);
+    $node = $this->createArticle('<p>The quick brown fox.</p>');
+    $this->assertFalse($node->isPublished(), 'Unpublished by default.');
+    $this->startNote($node, 'brown fox', $this->editor);
+    $node->setPublished();
+    $violations = $node->validate();
+    $this->assertCount(1, $violations);
+    $this->assertSame('status', $violations->get(0)->getPropertyPath());
+  }
+
 }

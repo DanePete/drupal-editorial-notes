@@ -122,6 +122,28 @@ class PublishGateTranslationUiTest extends BrowserTestBase {
   }
 
   /**
+   * With Published shared, ticking it on the original is refused for French.
+   */
+  public function testSharedStatusOnForm(): void {
+    $definitions = $this->container->get('entity_field.manager')->getBaseFieldDefinitions('node');
+    $definitions['status']->getConfig('page')->setTranslatable(FALSE)->save();
+    $this->container->get('content_translation.manager')->setBundleTranslationSettings('node', 'page', ['untranslatable_fields_hide' => TRUE]);
+    $page = $this->createPage(FALSE);
+    $page->addTranslation('fr', [
+      'title' => 'Page',
+      'body' => ['value' => '<p>Le texte de la page.</p>', 'format' => 'notes_html'],
+    ])->save();
+    $this->startNote($this->reload($page)->getTranslation('fr'), 'texte', $this->editor);
+
+    $this->drupalGet($page->toUrl('edit-form'));
+    $this->submitForm(['status[value]' => TRUE], 'Save');
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSession()->pageTextNotContains('EntityStorageException');
+    $this->assertSession()->pageTextContains('Publishing this also publishes the French translation, which has open notes (1). Resolve them before publishing.');
+    $this->assertFalse($this->reload($page)->getTranslation('fr')->isPublished());
+  }
+
+  /**
    * Creates a page with a body in the notes format.
    */
   protected function createPage(bool $published): NodeInterface {

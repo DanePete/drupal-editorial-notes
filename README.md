@@ -171,8 +171,12 @@ administrators of notes only. Results vary by user and are not cached.
 
 ### The publishing gate
 
-With **Block publishing while notes are open** on, content with open notes
-cannot go live. Going live means a save leaves a translation published as the
+With **Block publishing while notes are open** on, open notes hold back every
+pending version of the content from becoming live: unpublished content, a
+forward draft, a workspace, an older revision, a new translation. They never
+hold back a save of the live revision itself.
+
+Precisely: going live means a save leaves a translation published as the
 default revision when it was not live before. It was live only if the save
 starts from the current default revision and that revision is published in
 that translation. So all of these count as going live:
@@ -183,10 +187,29 @@ that translation. So all of these count as going live:
   and making any older revision the default;
 - adding a translation that is published on its first save;
 - changing the content's language in the same save that publishes it; the
-  notes are counted under the old language and the new one.
+  notes are counted under the old language and the new one;
+- publishing the original when Published is shared across translations, which
+  publishes every translation: each is held back by its own open notes.
 
 Saving the live revision of content that is already published is never
-blocked, so live content can always be fixed.
+blocked, so live content can always be fixed. That includes a save from code
+of an outdated copy of live content (loaded while it was live, saved after a
+newer revision), which is an edit of live content too.
+
+What this means on a site with Content Moderation:
+
+- Editing published content directly, with no draft, and keeping it
+  Published (the state the form offers first) is a save of the live revision.
+  It goes live without the gate, whatever notes are open; that is how urgent
+  fixes stay possible. Saving the same change as a draft and publishing the
+  draft later is held back. To have every change reviewed, split core's
+  **Publish** transition in the workflow: keep draft to published as
+  "Publish", add a separate published to published transition (for example
+  "Fix live content"), and grant that one only to the people allowed to
+  change live content without review.
+- One open note on a page holds back every later draft of that page until it
+  is resolved, including a note nobody is looking at any more. Resolve or
+  delete stale notes.
 
 It holds however the content is published:
 
@@ -200,7 +223,9 @@ It holds however the content is published:
   unpublished and tries again on each cron run;
 - publishing a workspace, which stops and names the content. A workspace's
   revision is never the live one, so, like a forward draft, every published
-  item in it goes live when the workspace is published;
+  item in it goes live when the workspace is published. Publishing a workspace
+  is all or nothing: one open note on any page it changed stops the whole
+  workspace from being published;
 - any other save, from code or Drush, which throws a
   `PublishingBlockedException` (wrapped in an `EntityStorageException`).
 
@@ -336,6 +361,14 @@ the notes took 0.47 seconds of server time (11 queries for 10 notes, 14 for
 and listed them in about 0.1 seconds. The build report has the details. A
 piece of content holds at most 1,000 notes and a note at most 500 messages, so
 no load is unbounded.
+
+For people without "Administer editorial notes", each overview request (and
+any view of notes) checks the notes matching its filters before paging, so
+its counts reveal nothing about notes they cannot see: up to 10,000 notes and
+their content, loaded and access-checked in chunks of 200. Past 10,000
+matching notes, the listing covers the first ones in its own order, without
+saying so; narrow the filters to reach later ones. Administrators skip the
+check.
 
 Mention suggestions check access for up to 200 matching accounts per request
 (typing is debounced and answers are cached in the page). On a site with node
