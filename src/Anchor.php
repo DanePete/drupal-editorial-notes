@@ -95,6 +95,20 @@ final class Anchor {
   }
 
   /**
+   * Returns the quote as people read it, outside the editor.
+   *
+   * The editor stands each inline object in the passage, such as a line
+   * break typed with Shift+Enter or an inline image, for U+FFFC, which shows
+   * as a box or not at all. In an email, a label or a listing each becomes a
+   * space, and runs of white space one.
+   */
+  public function readable(): string {
+    $text = trim((string) preg_replace('/[\s\x{FFFC}]+/u', ' ', $this->exact));
+    // A passage of nothing but an inline object has no text to show.
+    return $text === '' ? $this->exact : $text;
+  }
+
+  /**
    * Returns the anchor in the shape the editor sends and expects.
    *
    * @return array{exact: string, prefix: string, suffix: string, start: int, end: int}

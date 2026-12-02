@@ -10,6 +10,7 @@ use Drupal\editorial_notes\NoteHosts;
 use Drupal\editorial_notes\NoteThreadInterface;
 use Drupal\editorial_notes_test\Hook\TestHooks;
 use Drupal\field\Entity\FieldConfig;
+use Drupal\Core\Language\LanguageInterface;
 use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\language\Entity\ConfigurableLanguage;
 use Drupal\language\Entity\ContentLanguageSettings;
@@ -117,6 +118,31 @@ class TranslationTest extends EditorialNotesKernelTestBase {
     $french = $storage->loadUnchanged((int) $french->id());
     assert($french instanceof NoteThreadInterface);
     $this->assertSame('fr', $french->getHostLangcode(), 'Other translations keep theirs.');
+  }
+
+  /**
+   * Changing the original's language to "Not applicable" keeps its notes.
+   *
+   * "Not applicable" is the code shared notes are stored under, so the notes
+   * of the old language must move to it, or no form would show them again
+   * and the publishing gate would stop counting them.
+   */
+  public function testLanguageChangeToNotApplicable(): void {
+    $article = $this->createArticle('<p>The quick brown fox.</p>');
+    $thread = $this->startNote($article, 'brown fox', $this->editor);
+
+    $node_storage = $this->container->get('entity_type.manager')->getStorage('node');
+    $original = $node_storage->loadUnchanged((int) $article->id());
+    assert($original instanceof NodeInterface);
+    $original->set('langcode', LanguageInterface::LANGCODE_NOT_APPLICABLE)->save();
+
+    $node = $node_storage->loadUnchanged((int) $article->id());
+    assert($node instanceof NodeInterface);
+    $this->assertSame([(int) $thread->id()], array_keys($this->manager()->loadThreads($node)), 'The note still shows on the content.');
+    $this->assertSame(1, $this->manager()->countOpen($node), 'The publishing gate still counts it.');
+    $moved = $this->container->get('entity_type.manager')->getStorage('editorial_note_thread')->loadUnchanged((int) $thread->id());
+    assert($moved instanceof NoteThreadInterface);
+    $this->assertTrue($moved->access('view', $this->editor), 'Its author can still open it.');
   }
 
   /**

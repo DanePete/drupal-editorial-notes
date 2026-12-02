@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\editorial_notes\Kernel;
 
 use Drupal\Core\Cache\Cache;
+use Drupal\editorial_notes\Anchor;
 use Drupal\editorial_notes\MentionDirectory;
 use Drupal\editorial_notes\MentionFinder;
 use Drupal\editorial_notes\Notifier;
@@ -164,6 +165,23 @@ class MentionsAndMailTest extends EditorialNotesKernelTestBase {
     $this->assertStringContainsString('Quoted text: "brown fox"', $mail['body']);
     $this->assertStringContainsString("@northwind_reviewer can you check <this>?\nSecond line", $mail['body']);
     $this->assertStringContainsString('/node/' . $node->id() . '/edit#editorial-note-' . $thread->uuid(), $mail['body']);
+  }
+
+  /**
+   * A quote across a line break or an inline image reads as text.
+   *
+   * The editor stands an inline object, such as a line break typed with
+   * Shift+Enter or an inline image, for U+FFFC in the quote. The panel never
+   * shows that character, and nor must the email or the note's label.
+   */
+  public function testQuoteWithInlineObjects(): void {
+    $node = $this->createArticle('<p>12 Acme Street<br>Northwind</p>');
+    $thread = $this->manager()->createThread($node, 'body', 0, new Anchor("12 Acme Street\u{FFFC}Northwind"), '@northwind_reviewer is this the address?', [(int) $this->reviewer->id()], $this->editor);
+    $this->assertSame('12 Acme Street Northwind', $thread->label());
+    $mails = $this->getMails();
+    $this->assertCount(1, $mails);
+    $this->assertStringContainsString('Quoted text: "12 Acme Street Northwind"', $mails[0]['body']);
+    $this->assertStringNotContainsString("\u{FFFC}", $mails[0]['body']);
   }
 
   /**

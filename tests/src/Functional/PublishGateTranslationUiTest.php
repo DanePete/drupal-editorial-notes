@@ -144,6 +144,39 @@ class PublishGateTranslationUiTest extends BrowserTestBase {
   }
 
   /**
+   * Reverting the original, with Published shared, is refused for French.
+   *
+   * The revert takes the shared Published flag back to a revision where it
+   * was on, which publishes the French translation and its open note. The
+   * form has to say so, as it does for the translation being reverted.
+   */
+  public function testRevertSharedStatusForm(): void {
+    $definitions = $this->container->get('entity_field.manager')->getBaseFieldDefinitions('node');
+    $definitions['status']->getConfig('page')->setTranslatable(FALSE)->save();
+    $this->container->get('content_translation.manager')->setBundleTranslationSettings('node', 'page', ['untranslatable_fields_hide' => TRUE]);
+    $page = $this->createPage(TRUE);
+    $page->addTranslation('fr', [
+      'title' => 'Page',
+      'body' => ['value' => '<p>Le texte de la page.</p>', 'format' => 'notes_html'],
+    ])->save();
+    $published_revision = (int) $page->getRevisionId();
+    $unpublished = $this->reload($page);
+    $unpublished->setNewRevision();
+    $unpublished->setUnpublished()->save();
+    $this->assertFalse($this->reload($page)->getTranslation('fr')->isPublished(), 'Published is shared.');
+    $this->startNote($this->reload($page)->getTranslation('fr'), 'texte', $this->editor);
+
+    $this->drupalGet('node/' . $page->id() . '/revisions/' . $published_revision . '/revert/en');
+    $this->submitForm([], 'Revert');
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSession()->pageTextNotContains('EntityStorageException');
+    $this->assertSession()->elementTextContains('css', '[role="alert"], .messages--error', 'Publishing this also publishes the French translation, which has open notes (1). Resolve them before publishing.');
+    $this->assertSession()->buttonExists('Revert');
+    $this->assertFalse($this->reload($page)->isPublished());
+    $this->assertFalse($this->reload($page)->getTranslation('fr')->isPublished());
+  }
+
+  /**
    * Creates a page with a body in the notes format.
    */
   protected function createPage(bool $published): NodeInterface {

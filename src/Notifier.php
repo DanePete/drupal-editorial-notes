@@ -195,7 +195,7 @@ class Notifier implements DestructableInterface {
     $params = [
       'author' => (string) $author->getDisplayName(),
       'title' => (string) $host->label(),
-      'quote' => Unicode::truncate($thread->getAnchor()->exact, 300, TRUE, TRUE),
+      'quote' => Unicode::truncate($thread->getAnchor()->readable(), 300, TRUE, TRUE),
       'body' => $message->getBody(),
       'url' => $url,
       // A failure is logged here; core's "Unable to send email" message

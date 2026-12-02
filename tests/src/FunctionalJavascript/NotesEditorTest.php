@@ -167,6 +167,45 @@ JS);
   }
 
   /**
+   * A note keeps its place when its editor is replaced before saving.
+   *
+   * Choosing another text format replaces the field's editor. The new editor
+   * has to find the passage as it is now, with this visit's edits inside it,
+   * not as the last save left it.
+   */
+  public function testAnchorSurvivesEditorSwitch(): void {
+    $this->createNotesFormat('notes_basic', FALSE);
+    $node = $this->createArticle('<p>The quick brown fox jumps over the lazy dog.</p>');
+    $thread = $this->startNote($node, 'quick brown fox', $this->editor);
+    $this->drupalLogin($this->editor);
+    $this->drupalGet($node->toUrl('edit-form'));
+    $this->waitForNotes();
+    $this->waitForHighlights(['quick brown fox']);
+
+    // Type inside the passage: "The quick " is ten characters.
+    $this->withEditor(<<<JS
+  editor.model.change((writer) => {
+    writer.insertText('very ', writer.createPositionAt(editor.model.document.getRoot().getChild(0), 10));
+  });
+  editor.editorialNotesTestOld = true;
+JS);
+    $this->waitForHighlights(['quick very brown fox']);
+
+    $this->getSession()->getPage()->selectFieldOption('body[0][format]', 'notes_basic');
+    $continue = $this->assertSession()->waitForElementVisible('xpath', "//div[contains(@class, 'ui-dialog-buttonset')]//button[normalize-space()='Continue']", static::WAIT);
+    $this->assertNotNull($continue);
+    $continue->click();
+    $this->assertTrue($this->getSession()->wait(static::WAIT, "Drupal.CKEditor5Instances.size === 1 && ![...Drupal.CKEditor5Instances.values()][0].editorialNotesTestOld && [...Drupal.CKEditor5Instances.values()][0].state === 'ready'"), 'The new editor is ready.');
+    $this->waitForHighlights(['quick very brown fox']);
+
+    $this->saveForm();
+    $saved = $this->container->get('entity_type.manager')->getStorage('editorial_note_thread')->loadUnchanged((int) $thread->id());
+    assert($saved instanceof NoteThreadInterface);
+    $this->assertFalse($saved->isDetached());
+    $this->assertSame('quick very brown fox', $saved->getAnchor()->exact);
+  }
+
+  /**
    * Switching to source editing and back keeps every note on its text.
    */
   public function testSourceEditing(): void {

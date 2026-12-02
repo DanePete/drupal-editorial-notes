@@ -102,7 +102,9 @@ class PublishGateHooks {
     // Try the change on a copy, as the form's submit handler would make it.
     $candidate = clone $entity;
     $candidate->set('moderation_state', $new_state);
-    $reason = $this->gate->checkSave($candidate, $this->currentUser);
+    // The other translations too: with Published shared, a published state
+    // publishes them all, and the save would only fail on them.
+    $reason = $this->gate->checkSave($candidate, $this->currentUser) ?? $this->gate->checkOtherTranslations($candidate, $this->currentUser);
     if ($reason !== NULL) {
       $form_state->setErrorByName('new_state', $reason);
     }
@@ -159,7 +161,10 @@ class PublishGateHooks {
     else {
       return;
     }
-    $reason = $this->gate->checkSave($candidate, $this->currentUser);
+    // A revert can take other translations live as well: a whole revision
+    // brings back every translation, and shared fields such as a shared
+    // Published flag reach them all.
+    $reason = $this->gate->checkSave($candidate, $this->currentUser) ?? $this->gate->checkOtherTranslations($candidate, $this->currentUser);
     if ($reason !== NULL) {
       $form_state->setError($form, $reason);
     }

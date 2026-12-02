@@ -41,6 +41,16 @@ class AnchorTest extends UnitTestCase {
   }
 
   /**
+   * The readable quote has no stand-ins for inline objects.
+   */
+  public function testReadable(): void {
+    $this->assertSame('12 Acme Street Northwind', (new Anchor("12 Acme Street\u{FFFC}Northwind"))->readable());
+    $this->assertSame('Acme logo here and there', (new Anchor("Acme logo \u{FFFC} here\nand  there"))->readable());
+    // A passage of nothing but an inline image keeps what it has.
+    $this->assertSame("\u{FFFC}", (new Anchor("\u{FFFC}"))->readable());
+  }
+
+  /**
    * Over-long context is trimmed to the end nearest the quote.
    */
   public function testContextIsTrimmedTowardsTheQuote(): void {

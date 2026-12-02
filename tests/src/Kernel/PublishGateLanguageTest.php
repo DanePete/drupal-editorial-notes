@@ -5,9 +5,13 @@ declare(strict_types=1);
 // cspell:ignore lancement renard brun texte
 namespace Drupal\Tests\editorial_notes\Kernel;
 
+use Drupal\content_moderation\Form\EntityModerationForm;
 use Drupal\content_moderation\Plugin\WorkflowType\ContentModerationInterface;
+use Drupal\Core\Action\ActionInterface;
 use Drupal\Core\Entity\EntityStorageException;
+use Drupal\Core\Form\FormState;
 use Drupal\editorial_notes\Exception\PublishingBlockedException;
+use Drupal\editorial_notes\Hook\PublishGateHooks;
 use Drupal\editorial_notes\PublishGate;
 use Drupal\Core\Entity\ContentEntityBase;
 use Drupal\Core\Language\LanguageInterface;
@@ -235,6 +239,70 @@ class PublishGateLanguageTest extends EditorialNotesKernelTestBase {
     $this->assertContains('Publishing this also publishes the French translation, which has open notes (1). Resolve them before publishing.', $messages);
     $this->assertSaveBlocked($original);
     $this->assertFalse($this->reload($article)->getTranslation('fr')->isPublished());
+  }
+
+  /**
+   * The moderation control refuses on the form to publish a noted translation.
+   *
+   * With Published shared, moving the original into a published state also
+   * publishes the French draft. The control has to say so as a form error;
+   * left to the check before saving, the submit fails with an exception.
+   */
+  public function testSharedStatusModerationControl(): void {
+    $this->shareField('article', 'status');
+    $article = $this->createArticle('<p>The quick brown fox.</p>', ['moderation_state' => 'draft']);
+    $article->addTranslation('fr', [
+      'title' => 'Notes de lancement',
+      'body' => ['value' => '<p>Le renard brun.</p>', 'format' => 'notes_html'],
+      'moderation_state' => 'draft',
+    ])->save();
+    $this->startNote($this->reload($article)->getTranslation('fr'), 'renard', $this->editor);
+
+    $form_state = (new FormState())->setValues(['new_state' => 'published', 'revision_log' => '']);
+    $form_object = $this->container->get('class_resolver')->getInstanceFromDefinition(EntityModerationForm::class);
+    $this->container->get('form_builder')->submitForm($form_object, $form_state, $this->reload($article));
+    $errors = $form_state->getErrors();
+    $this->assertArrayHasKey('new_state', $errors);
+    $this->assertSame('Publishing this also publishes the French translation, which has open notes (1). Resolve them before publishing.', (string) $errors['new_state']);
+    $this->assertFalse($this->reload($article)->getTranslation('fr')->isPublished());
+  }
+
+  /**
+   * The Publish action skips content that would publish a noted translation.
+   *
+   * With Published shared, publishing the original publishes the French
+   * translation as well, so the action must say so before it runs rather
+   * than fail at save time.
+   */
+  public function testSharedStatusPublishAction(): void {
+    $role = Role::load($this->editor->getRoles(TRUE)[0]);
+    assert($role instanceof RoleInterface);
+    $role->grantPermission('administer nodes')->save();
+    $this->shareField('page', 'status');
+    $page = $this->createPage(FALSE);
+    $page->addTranslation('fr', [
+      'title' => 'Page',
+      'body' => ['value' => '<p>Le texte de la page.</p>', 'format' => 'notes_html'],
+    ])->save();
+    $thread = $this->startNote($this->reload($page)->getTranslation('fr'), 'texte', $this->editor);
+
+    $action = $this->container->get('plugin.manager.action')->createInstance('entity:publish_action:node');
+    assert($action instanceof ActionInterface);
+    $hooks = $this->container->get(PublishGateHooks::class);
+    assert($hooks instanceof PublishGateHooks);
+    $this->assertFalse($action->access($this->reload($page), $this->editor));
+    $warnings = array_map('strval', $this->container->get('messenger')->messagesByType('warning'));
+    $this->assertSame(['<em class="placeholder">Northwind page</em> was not published. Publishing this also publishes the French translation, which has open notes (1). Resolve them before publishing.'], $warnings);
+    $this->assertFalse($this->reload($page)->getTranslation('fr')->isPublished());
+    // Scheduler asks the same question, and waits.
+    $this->assertFalse($hooks->schedulerPublishingAllowed($this->reload($page)));
+
+    $this->manager()->setResolved($thread, TRUE, $this->editor);
+    $page = $this->reload($page);
+    $this->assertNull($hooks->schedulerPublishingAllowed($page));
+    $this->assertTrue($action->access($page, $this->editor));
+    $action->executeMultiple([$page]);
+    $this->assertTrue($this->reload($page)->getTranslation('fr')->isPublished());
   }
 
   /**

@@ -559,6 +559,9 @@ class NoteManager {
    *
    * When the language of the content's original is changed, its notes would
    * otherwise stay under the old code, which no translation has any more.
+   * Content changed to "Not applicable" takes its notes to that code, the one
+   * shared notes use, which is the only one its form shows; notes already
+   * under it stay shared whatever the content changes to.
    *
    * @param string $entity_type_id
    *   The content's entity type.
@@ -573,7 +576,7 @@ class NoteManager {
    *   How many notes moved.
    */
   public function changeHostLangcode(string $entity_type_id, int $entity_id, string $from, string $to): int {
-    if ($from === $to || in_array(NoteThreadInterface::SHARED_LANGCODE, [$from, $to], TRUE)) {
+    if ($from === $to || $from === NoteThreadInterface::SHARED_LANGCODE) {
       return 0;
     }
     $ids = $this->threadStorage()->getQuery()

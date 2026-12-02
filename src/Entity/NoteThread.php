@@ -179,7 +179,7 @@ class NoteThread extends ContentEntityBase implements NoteThreadInterface {
    * {@inheritdoc}
    */
   public function label(): string {
-    return Unicode::truncate($this->getAnchor()->exact, 80, TRUE, TRUE);
+    return Unicode::truncate($this->getAnchor()->readable(), 80, TRUE, TRUE);
   }
 
   /**

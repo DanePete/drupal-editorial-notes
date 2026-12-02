@@ -98,7 +98,7 @@ final class EditorialNotesCommands extends DrushCommands {
           'langcode' => $thread->getHostLangcode(),
           'status' => $thread->isResolved() ? 'resolved' : 'open',
           'detached' => $thread->isDetached() ? 'yes' : 'no',
-          'quote' => Unicode::truncate($thread->getAnchor()->exact, 60, TRUE, TRUE),
+          'quote' => Unicode::truncate($thread->getAnchor()->readable(), 60, TRUE, TRUE),
           'messages' => count($messages[(int) $thread->id()] ?? []),
           'changed' => date('Y-m-d H:i', $thread->getChangedTime()),
         ];

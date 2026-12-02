@@ -263,6 +263,20 @@
      *   The EditorialNotesEditing plugin.
      */
     detach(editor) {
+      // An editor is replaced when its field changes text format. Its notes
+      // keep the places it tracked, this visit's edits included, so the
+      // editor that replaces it finds them as the text is now.
+      try {
+        const report = editor.collectAnchors();
+        Object.keys(report).forEach((uuid) => {
+          const thread = this.threads.get(uuid);
+          if (thread && report[uuid].anchor) {
+            thread.anchor = report[uuid].anchor;
+          }
+        });
+      } catch (error) {
+        // An editor torn down half-built has nothing to report.
+      }
       this.editors.delete(editor);
       if (this.lastEditor === editor) {
         this.lastEditor = null;

@@ -235,7 +235,8 @@ class PublishGate {
    * Checks a path that publishes by its nature.
    *
    * An action, Scheduler, a workspace being published: the content will be
-   * live after it, so only whether it was live already decides.
+   * live after it, so only whether it was live already decides, for it and
+   * for any other translation it takes live with it.
    *
    * @param \Drupal\Core\Entity\ContentEntityInterface $entity
    *   The translation about to be published, as the path holds it.
@@ -253,7 +254,18 @@ class PublishGate {
     if ($this->wasLive($entity, $stored)) {
       return NULL;
     }
-    return $this->reason($entity, $account, $this->noteLangcodes($entity, $stored));
+    $reason = $this->reason($entity, $account, $this->noteLangcodes($entity, $stored));
+    if ($reason !== NULL) {
+      return $reason;
+    }
+    // With Published shared, publishing this translation publishes the
+    // others, so they are judged as the save will find them: on a published
+    // copy, which leaves the object the path holds untouched.
+    $candidate = clone $entity;
+    if ($candidate instanceof EntityPublishedInterface && !$this->moderationInformation?->isModeratedEntity($candidate)) {
+      $candidate->setPublished();
+    }
+    return $this->checkOtherTranslations($candidate, $account, $stored);
   }
 
   /**
