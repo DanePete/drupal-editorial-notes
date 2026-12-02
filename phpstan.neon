@@ -32,3 +32,11 @@ parameters:
       message: '#^Cannot call method \w+\(\) on (Drupal\\Core\\DependencyInjection\\ContainerBuilder|Symfony\\Component\\DependencyInjection\\ContainerInterface)\|null\.$#'
       path: tests/src/*
       reportUnmatched: false
+    # drupal.org's pipeline calls the instanceof in
+    # WorkspacePublishGate::blocked() always true; the same analysis on a
+    # local Drupal 11.4 does not. RevisionableStorageInterface promises only
+    # RevisionableInterface, so the check stays.
+    -
+      identifier: instanceof.alwaysTrue
+      path: src/EventSubscriber/WorkspacePublishGate.php
+      reportUnmatched: false

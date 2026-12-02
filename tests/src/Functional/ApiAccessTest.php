@@ -13,6 +13,7 @@ use Drupal\node\NodeInterface;
 use Drupal\Tests\BrowserTestBase;
 use Drupal\Tests\editorial_notes\Traits\EditorialNotesTestTrait;
 use Drupal\user\UserInterface;
+use GuzzleHttp\Cookie\CookieJar;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -345,7 +346,10 @@ class ApiAccessTest extends BrowserTestBase {
     $account = $who ? $this->people[$who] : NULL;
     $this->switchTo($account);
     $headers = ['Accept' => 'application/json', 'Content-Type' => 'application/json'];
-    $cookies = $this->getSessionCookies();
+    // An anonymous visitor has no session. Asking the browser for its cookies
+    // before it has visited a page is an error on Drupal's 12.x branch, and a
+    // test may start with an anonymous call.
+    $cookies = $account ? $this->getSessionCookies() : new CookieJar();
     if ($csrf && $method !== 'GET') {
       $headers['X-CSRF-Token'] = (string) $this->getHttpClient()->request('GET', $this->buildUrl('/session/token'), ['cookies' => $cookies])->getBody();
     }
