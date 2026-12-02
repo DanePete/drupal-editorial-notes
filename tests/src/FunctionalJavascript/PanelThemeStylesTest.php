@@ -16,8 +16,9 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  * accent, the danger cue, the editor highlights) must meet WCAG AA in light
  * and dark: 4.5:1 for text, 3:1 for borders, outlines and other parts of a
  * control. The buttons keep the theme's own focus ring. Every admin theme
- * core ships is checked, with Default Admin in both modes; Drupal 12 core has
- * no Claro, so it is checked where present.
+ * core ships is checked, with Default Admin in both modes: Claro on 11.3,
+ * Claro and Default Admin on 11.4, Default Admin on 12 (and a contrib Claro
+ * where one is installed).
  */
 #[Group('editorial_notes')]
 #[RunTestsInSeparateProcesses]
@@ -29,10 +30,19 @@ class PanelThemeStylesTest extends EditorialNotesJavascriptTestBase {
   protected $defaultTheme = 'stark';
 
   /**
+   * The admin themes under test, as the site's theme list names them.
+   *
+   * @var list<string>
+   */
+  protected array $adminThemes = [];
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
     parent::setUp();
+    $this->adminThemes = $this->coreAdminThemes();
+    $this->container->get('theme_installer')->install($this->adminThemes);
     $this->config('node.settings')->set('use_admin_theme', TRUE)->save();
     foreach ([$this->editor, $this->reviewer] as $account) {
       $role = $this->container->get('entity_type.manager')->getStorage('user_role')->load($account->getRoles(TRUE)[0]);
@@ -52,15 +62,19 @@ class PanelThemeStylesTest extends EditorialNotesJavascriptTestBase {
     $this->getSession()->resizeWindow(1440, 1000);
 
     $cases = [];
-    if ($this->firstAvailableTheme(['claro']) === 'claro') {
-      $cases['Claro'] = ['claro', NULL];
+    foreach ($this->adminThemes as $theme) {
+      if ($theme === 'default_admin') {
+        $cases['Default Admin, light'] = [$theme, '0'];
+        $cases['Default Admin, dark'] = [$theme, '1'];
+      }
+      else {
+        $cases[ucfirst($theme)] = [$theme, NULL];
+      }
     }
-    $cases['Default Admin, light'] = ['default_admin', '0'];
-    $cases['Default Admin, dark'] = ['default_admin', '1'];
+    $this->assertNotEmpty($cases, sprintf('At least one admin theme is tested on Drupal %s.', \Drupal::VERSION));
 
     $problems = [];
     foreach ($cases as $label => [$theme, $dark]) {
-      $this->container->get('theme_installer')->install([$theme]);
       $this->config('system.theme')->set('admin', $theme)->save();
       if ($dark !== NULL) {
         $this->config('default_admin.settings')->set('enable_dark_mode', $dark)->save();

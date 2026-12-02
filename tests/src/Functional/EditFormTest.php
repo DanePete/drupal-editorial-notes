@@ -74,7 +74,8 @@ class EditFormTest extends BrowserTestBase {
     $this->assertSame(['entityType' => 'node', 'id' => (int) $node->id(), 'langcode' => 'en'], $config['host']);
     $this->assertSame(['body' => 'Body'], $config['fields']);
     $this->assertSame(5000, $config['maxLength']);
-    // The site may live in a subdirectory (drupal.org's CI serves it from /web).
+    // The site may live in a subdirectory: drupal.org's CI serves it from
+    // /web.
     $this->assertSame(base_path() . 'editorial-notes/node/' . $node->id() . '/en/threads', parse_url($config['urls']['threads'], PHP_URL_PATH));
     $this->assertStringEndsWith('/editorial-notes/thread/{thread}/messages', $config['urls']['reply']);
     $this->assertSame(['thumbs_up', 'check', 'eyes', 'heart', 'celebrate'], array_column($config['reactions'], 'key'));

@@ -9,7 +9,7 @@ use Drupal\Core\Action\Plugin\Action\PublishAction;
 /**
  * Core's Publish action, which leaves content with open notes unpublished.
  *
- * Swapped in for core's class by EditorialNotesHooks::actionInfoAlter().
+ * Swapped in for core's class by PublishGateHooks::actionInfoAlter().
  */
 class GatedPublishAction extends PublishAction {
 

@@ -77,6 +77,32 @@ abstract class EditorialNotesJavascriptTestBase extends WebDriverTestBase {
   }
 
   /**
+   * Returns the admin themes core ships, as this site's theme list has them.
+   *
+   * Claro is core's admin theme until Drupal 12, which moved it to contrib
+   * (it is included where a contrib copy is installed); Default Admin ships
+   * from 11.4. The list is the one theme_installer checks, not the files on
+   * disk. A theme this core ships must be in it: a missing one fails here,
+   * naming what the site has, rather than having its checks skipped.
+   *
+   * @return list<string>
+   *   Machine names, Claro first.
+   */
+  protected function coreAdminThemes(): array {
+    $available = array_keys($this->container->get('extension.list.theme')->reset()->getList());
+    $version = array_map('intval', explode('.', \Drupal::VERSION) + [1 => '0']);
+    $expected = [];
+    if ($version[0] < 12) {
+      $expected[] = 'claro';
+    }
+    if ($version[0] > 11 || ($version[0] === 11 && $version[1] >= 4)) {
+      $expected[] = 'default_admin';
+    }
+    $this->assertSame([], array_values(array_diff($expected, $available)), sprintf('Drupal %s ships %s, but the site lists only these themes: %s.', \Drupal::VERSION, implode(' and ', $expected), implode(', ', $available)));
+    return array_values(array_intersect(['claro', 'default_admin'], $available));
+  }
+
+  /**
    * Waits for the editor and for the panel to finish loading.
    */
   protected function waitForNotes(): void {
@@ -240,6 +266,38 @@ JS);
         ['type' => 'key', 'id' => 'keyboard', 'actions' => $actions],
       ],
     ]);
+  }
+
+  /**
+   * Inserts text at the end of a text box, as the browser's own edit.
+   *
+   * For text WebDriver cannot type: ChromeDriver before 128 sends only
+   * characters of the Basic Multilingual Plane, so emoji and other astral
+   * characters go in this way, as a paste or an emoji picker would. The
+   * browser fires beforeinput and input as for any insertion.
+   *
+   * @param string $selector
+   *   A CSS selector for a textarea or text input.
+   * @param string $text
+   *   The text to insert.
+   */
+  protected function insertText(string $selector, string $text): void {
+    $arguments = json_encode([$selector, $text], JSON_THROW_ON_ERROR);
+    $inserted = $this->getSession()->evaluateScript(<<<JS
+(function ([selector, text]) {
+  const field = document.querySelector(selector);
+  if (!field) {
+    return 'no element matches ' + selector;
+  }
+  field.focus();
+  field.setSelectionRange(field.value.length, field.value.length);
+  if (!document.execCommand('insertText', false, text)) {
+    return 'the browser refused to insert the text';
+  }
+  return field.value.endsWith(text) ? 'inserted' : 'the value is "' + field.value + '"';
+})($arguments)
+JS);
+    $this->assertSame('inserted', $inserted, "Text was inserted into $selector.");
   }
 
   /**

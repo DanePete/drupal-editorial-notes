@@ -24,6 +24,9 @@ class DefaultAdminThemeTest extends EditorialNotesJavascriptTestBase {
    */
   protected function setUp(): void {
     parent::setUp();
+    if (!in_array('default_admin', $this->coreAdminThemes(), TRUE)) {
+      $this->markTestSkipped(sprintf('Default Admin ships with core from Drupal 11.4; this is Drupal %s.', \Drupal::VERSION));
+    }
     $this->container->get('theme_installer')->install(['default_admin']);
     $this->config('system.theme')->set('admin', 'default_admin')->save();
     $this->config('node.settings')->set('use_admin_theme', TRUE)->save();

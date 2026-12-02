@@ -8,7 +8,7 @@ use Drupal\Core\Access\AccessResult;
 use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\editorial_notes\PublishGate;
-use Symfony\Contracts\Service\Attribute\Required;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
  * Makes a Publish action skip content that open notes hold back.
@@ -25,11 +25,31 @@ trait PublishGateActionTrait {
   protected PublishGate $publishGate;
 
   /**
-   * Sets the publishing gate; the plugin factory calls this.
+   * Builds the action as its parent does, then gives it the gate.
+   *
+   * The gate is set here, after the parent builds the plugin, because core
+   * builds action plugins differently by version. Drupal 11.3's
+   * EntityActionBase and ModerationOptOutPublish have their own create(),
+   * which calls the constructor directly; only 11.4's autowiring
+   * (PluginBase::create()) calls #[Required] setters, so a setter alone left
+   * the gate unset on 11.3.
+   *
+   * @param \Symfony\Component\DependencyInjection\ContainerInterface $container
+   *   The container.
+   * @param array<string, mixed> $configuration
+   *   The plugin configuration.
+   * @param string $plugin_id
+   *   The plugin ID.
+   * @param mixed $plugin_definition
+   *   The plugin definition.
+   *
+   * @return static
+   *   The action, with the gate set.
    */
-  #[Required]
-  public function setPublishGate(PublishGate $publish_gate): void {
-    $this->publishGate = $publish_gate;
+  public static function create(ContainerInterface $container, array $configuration, $plugin_id, $plugin_definition): static {
+    $instance = parent::create($container, $configuration, $plugin_id, $plugin_definition);
+    $instance->publishGate = $container->get('editorial_notes.publish_gate');
+    return $instance;
   }
 
   /**

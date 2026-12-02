@@ -7,6 +7,7 @@ declare(strict_types=1);
 // cspell:ignore 𞤀𞤣𞤤𞤢𞤥 𞤆𞤵𞤤𞤢𞤪 𞤅𞤢𞤲𞤣𞤭 𐓏𐓘𐓻𐓘𐓻𐓟 𐓏𐓘𐓻 𐓂𐓣𐓟𐓸
 namespace Drupal\Tests\editorial_notes\FunctionalJavascript;
 
+use Drupal\editorial_notes\NoteMessageInterface;
 use Drupal\editorial_notes\NoteThreadInterface;
 use Drupal\language\Entity\ConfigurableLanguage;
 use PHPUnit\Framework\Attributes\Group;
@@ -106,7 +107,13 @@ class LocaleAndThemeTest extends EditorialNotesJavascriptTestBase {
       $this->selectText($quote);
       $this->getSession()->getPage()->find('xpath', "//button[span[text()='Add note']]")?->click();
       $textarea = $this->assertSession()->waitForElementVisible('css', '.editorial-notes__new-note textarea', static::WAIT);
-      $textarea?->setValue('Check this 🔍');
+      $this->assertNotNull($textarea);
+      // ChromeDriver before 128 types only characters of the Basic
+      // Multilingual Plane, so the emoji goes in as the browser's own
+      // insertion, as a paste or an emoji picker does; the rest is typed.
+      $textarea->setValue('Check this');
+      $this->insertText('.editorial-notes__new-note textarea', ' 🔍');
+      $this->assertSame('Check this 🔍', $textarea->getValue());
       $this->getSession()->getPage()->pressButton('Post note');
       $this->waitForThread($quote);
     }
@@ -118,9 +125,13 @@ class LocaleAndThemeTest extends EditorialNotesJavascriptTestBase {
     $storage = $this->container->get('entity_type.manager')->getStorage('editorial_note_thread');
     $storage->resetCache();
     $by_quote = [];
-    foreach ($storage->loadMultiple() as $thread) {
+    $threads = $storage->loadMultiple();
+    $messages = $this->container->get('editorial_notes.manager')->loadMessages(array_keys($threads));
+    foreach ($threads as $id => $thread) {
       assert($thread instanceof NoteThreadInterface);
       $by_quote[$thread->getAnchor()->exact] = $thread->getAnchor();
+      $bodies = array_map(static fn (NoteMessageInterface $message): string => $message->getBody(), $messages[(int) $id] ?? []);
+      $this->assertSame(['Check this 🔍'], array_values($bodies), 'The note on ' . $thread->getAnchor()->exact . ' kept its emoji whole.');
     }
     $this->assertSame($quotes, array_values(array_intersect($quotes, array_keys($by_quote))));
     foreach ($by_quote as $quote => $anchor) {

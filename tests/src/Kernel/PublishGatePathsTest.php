@@ -16,6 +16,7 @@ use Drupal\editorial_notes\Hook\PublishGateHooks;
 use Drupal\editorial_notes\Plugin\Action\GatedModerationOptOutPublish;
 use Drupal\editorial_notes\PublishGate;
 use Drupal\editorial_notes_test\Hook\TestHooks;
+use Drupal\Tests\editorial_notes\Kernel\Fixture\GatedModerationOptOutPublishAsOnDrupal113;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\node\NodeInterface;
 use Drupal\Tests\content_moderation\Traits\ContentModerationTestTrait;
@@ -459,6 +460,31 @@ class PublishGatePathsTest extends EditorialNotesKernelTestBase {
     // Content Moderation still refuses moderated content on its own.
     $article = $this->createArticle('<p>The quick brown fox.</p>', ['moderation_state' => 'draft']);
     $this->assertFalse($action->access($article, $this->editor));
+  }
+
+  /**
+   * The gated action holds when built as Drupal 11.3 builds it.
+   *
+   * Drupal 11.3's ModerationOptOutPublish::create() calls the constructor and
+   * no setter; 11.4 builds it by autowiring. The fixture's parent is 11.3's
+   * create(), so this runs 11.3's construction on every core.
+   */
+  public function testPublishActionBuiltAsOnDrupal113(): void {
+    $definition = $this->container->get('plugin.manager.action')->getDefinition('entity:publish_action:node');
+    $action = GatedModerationOptOutPublishAsOnDrupal113::create(\Drupal::getContainer(), [], 'entity:publish_action:node', $definition);
+    $page = $this->createPage(FALSE);
+    $thread = $this->startNote($page, 'text', $this->editor);
+    $this->assertFalse($action->access($page, $this->editor), 'Open notes hold the action back.');
+    $warnings = $this->container->get('messenger')->messagesByType('warning');
+    $this->assertSame(['<em class="placeholder">Northwind page</em> was not published. This content has open notes (1). Resolve them before publishing.'], array_map('strval', $warnings));
+
+    $this->manager()->setResolved($thread, TRUE, $this->editor);
+    $this->assertTrue($action->access($page, $this->editor), 'With the note resolved, the action may publish.');
+    $action->execute($page);
+    $this->assertTrue($this->reload($page)->isPublished());
+
+    $article = $this->createArticle('<p>The quick brown fox.</p>', ['moderation_state' => 'draft']);
+    $this->assertFalse($action->access($article, $this->editor), 'Content Moderation still refuses moderated content.');
   }
 
   /**
