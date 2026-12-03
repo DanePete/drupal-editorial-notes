@@ -453,6 +453,23 @@ export default class EditorialNotesEditing extends Plugin {
   }
 
   /**
+   * Whether this editor has a marker for a note.
+   *
+   * A note whose passage was deleted here keeps its marker, out of the
+   * document, so undo can bring both back; a note this editor could not
+   * find has none.
+   *
+   * @param {string} uuid
+   *   The note's UUID.
+   *
+   * @return {boolean}
+   *   TRUE when the note has a marker in this editor.
+   */
+  hasMarker(uuid) {
+    return this.editor.model.markers.has(`${NOTE_GROUP}:${uuid}`);
+  }
+
+  /**
    * Whether a note's passage is in the text right now.
    *
    * @param {string} uuid

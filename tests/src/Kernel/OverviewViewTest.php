@@ -4,15 +4,23 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\editorial_notes\Kernel;
 
+use Drupal\content_moderation\Plugin\WorkflowType\ContentModerationInterface;
+use Drupal\editorial_notes\Anchor;
+use Drupal\editorial_notes\Hook\ViewsHooks;
+use Drupal\editorial_notes\NoteHosts;
+use Drupal\editorial_notes\NoteThreadInterface;
 use Drupal\editorial_notes\Plugin\views\field\HostEntity;
 use Drupal\editorial_notes\Plugin\views\field\HostFieldLabel;
 use Drupal\editorial_notes\Plugin\views\field\ReplyCount;
 use Drupal\editorial_notes\Views\NoteThreadViewsData;
 use Drupal\editorial_notes_test\Hook\TestHooks;
+use Drupal\node\NodeInterface;
+use Drupal\Tests\content_moderation\Traits\ContentModerationTestTrait;
 use Drupal\views\Views;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Symfony\Component\HttpFoundation\Request;
 
 /**
  * Tests the notes overview view and its fields.
@@ -21,21 +29,26 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 #[CoversClass(HostEntity::class)]
 #[CoversClass(HostFieldLabel::class)]
 #[CoversClass(ReplyCount::class)]
+#[CoversClass(NoteHosts::class)]
+#[CoversClass(ViewsHooks::class)]
 #[Group('editorial_notes')]
 #[RunTestsInSeparateProcesses]
 class OverviewViewTest extends EditorialNotesKernelTestBase {
 
+  use ContentModerationTestTrait;
+
   /**
    * {@inheritdoc}
    */
-  protected static $modules = ['views', 'editorial_notes_test'];
+  protected static $modules = ['views', 'editorial_notes_test', 'workflows', 'content_moderation'];
 
   /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
     parent::setUp();
-    $this->installConfig(['views']);
+    $this->installConfig(['views', 'content_moderation']);
+    $this->installEntitySchema('content_moderation_state');
     // Optional config installs once Views is there.
     $this->container->get('config.installer')->installOptionalConfig();
   }
@@ -179,15 +192,201 @@ class OverviewViewTest extends EditorialNotesKernelTestBase {
   }
 
   /**
-   * Renders the overview page display as the current user.
+   * The overview quotes a forward draft only to those who may read the draft.
+   *
+   * A note is written on the text of the latest revision, which may be a
+   * draft that is not live yet. "View the notes overview" reaches content the
+   * person can view but not edit: seeing the live revision is not seeing the
+   * draft, which core guards with "View the latest version".
    */
-  protected function renderOverview(): string {
+  public function testForwardDraftQuotes(): void {
+    $workflow = $this->createEditorialWorkflow();
+    $type = $workflow->getTypePlugin();
+    assert($type instanceof ContentModerationInterface);
+    $type->addEntityTypeAndBundle('node', 'article');
+    $workflow->save();
+    $node = $this->createArticle('<p>Acme opens a new office.</p>', ['moderation_state' => 'published', 'uid' => 1]);
+    $storage = $this->container->get('entity_type.manager')->getStorage('node');
+    $draft = $storage->createRevision($node, FALSE);
+    $draft->set('body', [
+      'value' => '<p>Acme opens a new office. Acme buys Northwind for 40 million.</p>',
+      'format' => 'notes_html',
+    ]);
+    $draft->set('moderation_state', 'draft');
+    $draft->save();
+    $this->assertFalse($draft->isDefaultRevision(), 'The draft is a forward revision.');
+    $this->startNote($draft, 'Acme buys Northwind', $this->editor);
+
+    // A reader of the live page sees neither the draft's words nor a row.
+    $outsider = $this->createUser(['view editorial notes overview', 'access content'], 'outsider');
+    $this->actAs($outsider);
+    $output = $this->renderOverview();
+    $this->assertStringNotContainsString('Northwind', $output, 'Text only the draft has is not quoted to someone who cannot see the draft.');
+    $this->assertStringNotContainsString('Acme launch notes', $output);
+
+    // Someone core lets read the latest version sees the note.
+    $this->actAs($this->createUser([
+      'view editorial notes overview',
+      'access content',
+      'view latest version',
+      'view any unpublished content',
+    ], 'draft_reader'));
+    $this->assertStringContainsString('Acme buys Northwind', $this->renderOverview());
+
+    // "View the latest version" alone does not reach an unpublished draft.
+    $this->actAs($this->createUser(['view editorial notes overview', 'access content', 'view latest version'], 'half_reader'));
+    $this->assertStringNotContainsString('Northwind', $this->renderOverview());
+
+    // So does someone who can edit the content: they see its notes anyway.
+    $this->actAs($this->createUser([
+      'view editorial notes overview',
+      'access content',
+      'edit any article content',
+      'access editorial notes',
+      'use editorial transition create_new_draft',
+      'use editorial transition publish',
+    ], 'overseer'));
+    $this->assertStringContainsString('Acme buys Northwind', $this->renderOverview());
+
+    // Once the draft is live, so is its text.
+    $latest = $storage->loadRevision((int) $storage->getLatestRevisionId((int) $node->id()));
+    assert($latest instanceof NodeInterface);
+    $latest->set('moderation_state', 'published');
+    $latest->save();
+    $this->actAs($outsider);
+    $this->assertStringContainsString('Acme buys Northwind', $this->renderOverview());
+  }
+
+  /**
+   * A forward revision made without Content Moderation is guarded too.
+   *
+   * Core's revision permissions decide who may read a revision that is not
+   * the live one.
+   */
+  public function testForwardRevisionWithoutModeration(): void {
+    $node = $this->createArticle('<p>Acme opens a new office.</p>', ['uid' => 1]);
+    $storage = $this->container->get('entity_type.manager')->getStorage('node');
+    $pending = $storage->createRevision($node, FALSE);
+    $pending->set('body', ['value' => '<p>Acme closes the Northwind plant.</p>', 'format' => 'notes_html']);
+    $pending->save();
+    $this->startNote($pending, 'Northwind plant', $this->editor);
+
+    $this->actAs($this->createUser(['view editorial notes overview', 'access content'], 'outsider'));
+    $this->assertStringNotContainsString('Northwind', $this->renderOverview());
+    $this->actAs($this->createUser(['view editorial notes overview', 'access content', 'view all revisions'], 'revision_reader'));
+    $this->assertStringContainsString('Northwind plant', $this->renderOverview());
+  }
+
+  /**
+   * Quoted text reads as text: no box for a line break or inline image.
+   */
+  public function testQuoteIsReadable(): void {
+    $node = $this->createArticle('<p>First line<br>second line.</p>');
+    $this->manager()->createThread($node, 'body', 0, new Anchor("First line\u{FFFC}second"), 'Join these lines?', [], $this->editor);
+    $this->actAs($this->createUser(['view editorial notes overview', 'administer editorial notes'], 'notes_admin'));
+    $output = $this->renderOverview();
+    $this->assertStringNotContainsString("\u{FFFC}", $output, 'The object replacement character is not shown.');
+    $this->assertMatchesRegularExpression('/views-field-quote[^>]*>\s*First line second\s*</', $output);
+  }
+
+  /**
+   * Sorting by quoted text from the URL is for administrators of notes.
+   *
+   * The table style click-sorts on any field named in "?order=", sortable or
+   * not. For someone who cannot see every note, the overview checks the
+   * first ViewsHooks::MAX_CHECKED notes in the query's order; sorted by
+   * quoted text, which notes make that cut depends on the text of notes they
+   * cannot see, so their own note appearing or not would reveal it.
+   */
+  public function testQuoteClickSortIsForAdministrators(): void {
+    $hidden = $this->createArticle('<p>Hidden.</p>', ['status' => 0, 'uid' => 1, 'title' => 'Northwind hidden']);
+    $visible = $this->createArticle('<p>The middle of the road.</p>', ['title' => 'Acme visible']);
+    $this->startNote($visible, 'middle', $this->editor);
+    $this->insertNotes((int) $hidden->id(), ViewsHooks::MAX_CHECKED, 'aaa hidden');
+    $this->actAs($this->createUser(['view editorial notes overview', 'access content'], 'outsider'));
+
+    $this->assertStringContainsString('middle', $this->renderOverview(), 'The visible note is listed.');
+    $this->assertStringContainsString('middle', $this->renderOverview(['order' => 'quote', 'sort' => 'asc']), 'Sorting by quoted text from the URL changes nothing for someone who cannot see every note.');
+    $this->container->get('database')->update('editorial_note_thread')
+      ->fields(['quote' => 'zzz hidden'])
+      ->condition('entity_id', (int) $hidden->id())
+      ->execute();
+    $this->assertStringContainsString('middle', $this->renderOverview(['order' => 'quote', 'sort' => 'asc']));
+
+    // An administrator of notes still sorts by quoted text.
+    $this->actAs($this->createUser(['view editorial notes overview', 'administer editorial notes'], 'notes_admin'));
+    $request_stack = $this->container->get('request_stack');
+    $request = Request::create('/admin/content/editorial-notes', 'GET', ['order' => 'quote', 'sort' => 'desc']);
+    $request->setSession($request_stack->getSession());
+    $request_stack->push($request);
+    $view = Views::getView('editorial_notes');
+    $this->assertNotNull($view);
+    $view->setDisplay('page_1');
+    $view->setItemsPerPage(1);
+    $view->execute();
+    $request_stack->pop();
+    $first = $view->result[0]->_entity ?? NULL;
+    $this->assertInstanceOf(NoteThreadInterface::class, $first);
+    $this->assertSame('zzz hidden', $first->getAnchor()->exact, 'Sorted by quoted text, last first.');
+  }
+
+  /**
+   * Adds many open notes to one piece of content, straight into the table.
+   *
+   * @param int $entity_id
+   *   The node ID.
+   * @param int $count
+   *   How many notes.
+   * @param string $quote
+   *   Their quoted text.
+   */
+  protected function insertNotes(int $entity_id, int $count, string $quote): void {
+    $database = $this->container->get('database');
+    $uuid = $this->container->get('uuid');
+    $row = [
+      'uid' => 1,
+      'entity_type' => 'node',
+      'entity_id' => $entity_id,
+      'entity_langcode' => 'en',
+      'field_name' => 'body',
+      'field_delta' => 0,
+      'quote' => $quote,
+      'prefix' => '',
+      'suffix' => '',
+      'position_start' => 0,
+      'position_end' => 6,
+      'detached' => 0,
+      'resolved' => 0,
+    ];
+    // Chunks keep each statement inside every database's placeholder limit.
+    foreach (array_chunk(range(1, $count), 1000) as $chunk) {
+      $columns = array_merge(['uuid'], array_keys($row), ['created', 'changed']);
+      $insert = $database->insert('editorial_note_thread')->fields($columns);
+      foreach ($chunk as $i) {
+        $insert->values(array_merge([$uuid->generate()], array_values($row), [1000 + $i, 1000 + $i]));
+      }
+      $insert->execute();
+    }
+  }
+
+  /**
+   * Renders the overview page display as the current user.
+   *
+   * @param array<string, string> $query
+   *   Query string parameters of the request, such as a click-sort.
+   */
+  protected function renderOverview(array $query = []): string {
+    $request_stack = $this->container->get('request_stack');
+    $request = Request::create('/admin/content/editorial-notes', 'GET', $query);
+    $request->setSession($request_stack->getSession());
+    $request_stack->push($request);
     $view = Views::getView('editorial_notes');
     $this->assertNotNull($view);
     $build = $view->buildRenderable('page_1');
     $this->assertIsArray($build);
     $output = (string) $this->container->get('renderer')->renderInIsolation($build);
     $view->destroy();
+    $request_stack->pop();
     return $output;
   }
 

@@ -25,11 +25,6 @@
 export const CONTEXT_LENGTH = 32;
 
 /**
- * The most occurrences of a quote compared when looking for the best match.
- */
-const MAX_CANDIDATES = 1000;
-
-/**
  * Builds the plain-text projection of a root, with a map back to the model.
  *
  * @param {module:engine/model/model~Model} model
@@ -430,7 +425,14 @@ export function commonSuffixLength(a, b) {
  * Every occurrence of the quote is a candidate. Each scores one point per
  * character of matching context on either side, less its distance from the
  * stored offset as a fraction of the text length, so context always
- * outweighs position and position only breaks ties.
+ * outweighs position and position only breaks ties; of two equal
+ * candidates the first wins.
+ *
+ * No candidate can score more than one whose whole context still surrounds
+ * it, so those are looked for first, with the browser's own search: the
+ * usual case, a passage whose surroundings did not change, costs one search
+ * however often the quote occurs. Otherwise every occurrence is scored, with
+ * no copying, so the work stays linear in the length of the text.
  *
  * @param {string} text
  *   The projected text.
@@ -448,25 +450,51 @@ export function findAnchor(text, anchor) {
   const prefix = typeof anchor.prefix === 'string' ? anchor.prefix : '';
   const suffix = typeof anchor.suffix === 'string' ? anchor.suffix : '';
   const stored = Number.isInteger(anchor.start) ? anchor.start : 0;
+
+  // Candidates with the whole context: the nearest to the stored offset.
+  const whole = prefix + exact + suffix;
   let best = -1;
+  let at = text.indexOf(whole);
+  while (at !== -1) {
+    const start = at + prefix.length;
+    if (best === -1 || Math.abs(start - stored) < Math.abs(best - stored)) {
+      best = start;
+    }
+    if (start >= stored) {
+      // Later ones are only further away.
+      break;
+    }
+    at = text.indexOf(whole, at + 1);
+  }
+  if (best !== -1) {
+    return { start: best, end: best + exact.length };
+  }
+
   let bestScore = -Infinity;
-  let candidates = 0;
-  let at = text.indexOf(exact);
-  while (at !== -1 && candidates < MAX_CANDIDATES) {
-    const before = text.slice(Math.max(0, at - prefix.length), at);
-    const after = text.slice(
-      at + exact.length,
-      at + exact.length + suffix.length,
-    );
-    const score =
-      commonSuffixLength(prefix, before) +
-      commonPrefixLength(suffix, after) -
-      Math.abs(at - stored) / (text.length + 1);
+  at = text.indexOf(exact);
+  while (at !== -1) {
+    let before = 0;
+    while (
+      before < prefix.length &&
+      before < at &&
+      text[at - 1 - before] === prefix[prefix.length - 1 - before]
+    ) {
+      before += 1;
+    }
+    const end = at + exact.length;
+    let after = 0;
+    while (
+      after < suffix.length &&
+      end + after < text.length &&
+      text[end + after] === suffix[after]
+    ) {
+      after += 1;
+    }
+    const score = before + after - Math.abs(at - stored) / (text.length + 1);
     if (score > bestScore) {
       best = at;
       bestScore = score;
     }
-    candidates += 1;
     at = text.indexOf(exact, at + 1);
   }
   return best === -1 ? null : { start: best, end: best + exact.length };

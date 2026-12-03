@@ -11,6 +11,7 @@ use Drupal\Core\Entity\ContentEntityTypeInterface;
 use Drupal\Core\Entity\EntityFieldManagerInterface;
 use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Entity\TranslatableRevisionableStorageInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\workspaces\WorkspaceManagerInterface;
 
@@ -217,6 +218,10 @@ class NoteHosts {
    * content and a field they can view, which the permission extends to
    * content they cannot edit. A note on deleted content, or on a field the
    * content no longer has, shows to administrators only.
+   *
+   * A note quotes the text of the latest revision, the one the edit form
+   * opens. When that is a pending revision, such as a forward draft, viewing
+   * the live revision is not enough: see canViewLatest().
    */
   public function canSeeInListing(NoteThreadInterface $thread, AccountInterface $account): bool {
     if ($account->hasPermission('administer editorial notes')) {
@@ -226,10 +231,49 @@ class NoteHosts {
     if (!$host || !$this->fieldAccess($host, $thread->getFieldName(), $account)->isAllowed()) {
       return FALSE;
     }
-    if ($account->hasPermission('view editorial notes overview') && $host->access('view', $account)) {
+    if ($account->hasPermission('view editorial notes overview') && $host->access('view', $account) && $this->canViewLatest($host, $thread, $account)) {
       return TRUE;
     }
     return $thread->access('view', $account);
+  }
+
+  /**
+   * Whether an account may read the revision a note's quote may come from.
+   *
+   * Notes are written on the edit form, which opens the latest revision. If
+   * that is a pending revision, the quote may be text that is not live yet,
+   * so seeing it takes what core asks for to read that revision: view access
+   * to it, plus "View the latest version" (Content Moderation's Latest
+   * version tab) or access to view that revision on the Revisions tab.
+   *
+   * @param \Drupal\Core\Entity\ContentEntityInterface $host
+   *   The content, its default revision in the note's translation.
+   * @param \Drupal\editorial_notes\NoteThreadInterface $thread
+   *   The note.
+   * @param \Drupal\Core\Session\AccountInterface $account
+   *   The account.
+   */
+  protected function canViewLatest(ContentEntityInterface $host, NoteThreadInterface $thread, AccountInterface $account): bool {
+    $storage = $this->entityTypeManager->getStorage($host->getEntityTypeId());
+    if (!$host->getEntityType()->isRevisionable() || !$storage instanceof TranslatableRevisionableStorageInterface) {
+      return TRUE;
+    }
+    // A shared note's field is the same in every translation, so a pending
+    // revision of any translation may have changed it.
+    $id = (int) $host->id();
+    $latest_id = $thread->getHostLangcode() === NoteThreadInterface::SHARED_LANGCODE
+      ? $storage->getLatestRevisionId($id)
+      : $storage->getLatestTranslationAffectedRevisionId($id, $host->language()->getId());
+    if ($latest_id === NULL || (int) $latest_id <= (int) $host->getRevisionId()) {
+      return TRUE;
+    }
+    $latest = $storage->loadRevision($latest_id);
+    if (!$latest instanceof ContentEntityInterface) {
+      return FALSE;
+    }
+    $latest = $this->translation($latest, $thread->getHostLangcode()) ?? $latest;
+    return $latest->access('view', $account)
+      && ($account->hasPermission('view latest version') || $latest->access('view revision', $account));
   }
 
   /**

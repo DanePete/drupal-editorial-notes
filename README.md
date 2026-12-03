@@ -96,7 +96,9 @@ below.
      on fields they can see (see "Who sees a note" below).
    - **View the notes overview**: the list of notes at Content » Notes, on
      content the person can view, including content they cannot edit. It
-     shows quoted text, so it is marked as restricted.
+     shows quoted text, so it is marked as restricted. While the content has
+     a draft newer than its live version, its notes are listed only to
+     people who may read that draft (see "The overview" under Usage).
    - **Publish with open notes**: publish even when the publishing gate is on.
    - **Administer editorial notes**: change the settings, and see and delete
      any note, including notes on content and fields the person cannot
@@ -178,7 +180,23 @@ viewer may not see: on content they cannot view, on a field they cannot see,
 or on content that is gone (shown to administrators only). Filtering,
 sorting or a contextual filter on the quoted text would tell people whether
 text they cannot see contains a phrase, so those are offered to
-administrators of notes only. Results vary by user and are not cached.
+administrators of notes only; that includes sorting a table by the quoted
+text through the URL (`?order=quote`), which for anyone else sorts as if it
+were not there. Results vary by user and are not cached.
+
+Notes are written on the edit form, which opens the latest version of the
+content. When that is a draft that is not live yet, such as a forward draft
+under Content Moderation, a note's quoted text may be words only the draft
+has. So someone who sees a note only through "View the notes overview" sees
+it, while such a draft exists, only if they may read the draft the way core
+lets them: view access to it (for unpublished content, "View any
+unpublished content" or their own), plus "View the latest version" or
+access to that revision on the Revisions tab. People who can edit the
+content see its notes either way. Once the draft is published, or there is
+none, viewing the content is enough again.
+
+Quoted text shows as plain text: a line break or an inline image inside the
+passage shows as a space, as in the emails.
 
 ### The publishing gate
 
@@ -321,9 +339,15 @@ When an edit form opens, the plugin builds that projection and looks for each
 open note's quote. Every occurrence is a candidate, scored one point per
 matching character of context on either side, less its distance from the
 stored offset as a fraction of the text length. Context always decides; the
-offset only breaks ties. When the quote is not found in the note's field item,
-the other items of the same field are tried, since multiple-value items can be
-reordered. A note whose quote is nowhere to be found is shown as detached.
+offset only breaks ties. Occurrences whose whole context is still around them
+are looked for first, with one search, since nothing can beat them; only when
+there are none is every occurrence scored. Either way every occurrence
+counts, however common the phrase, and the work grows only with the length of
+the text. When the quote is not found in the note's field item, the other
+items of the same field are tried, since multiple-value items can be
+reordered; a note stays with the one editor that found it, and one no editor
+has found yet is looked for again as each editor of its field becomes ready.
+A note whose quote is nowhere to be found is shown as detached.
 
 When the form is submitted, the editor reports where every open note's marker
 now is, in a hidden field. After the content is saved, those anchors replace
@@ -348,7 +372,10 @@ to the new language code.
 A note is as private as the text it is on. Seeing it takes "Use editorial
 notes", edit access to the content (so node access grants apply) and view
 access to the field, in the note's translation. Replying to it, reacting,
-resolving, moving or deleting it takes edit access to the field as well. A
+resolving, moving or deleting it takes edit access to the field as well.
+Moving a note to new text takes edit access to the translation it moves to:
+a note every translation shares can be moved from any translation's form,
+and moving it onto translatable text makes it that translation's note. A
 field-access module such as Field Permissions keeps a restricted field's notes
 from everyone it hides the field from: they are left out of the panel, its
 counts, the endpoints, the overview, mention suggestions and emails, and the
@@ -524,8 +551,9 @@ A: No. Notes are stored separately and the saved HTML is unchanged.
 
 A: Drupal first asks for the notes to be deleted: the uninstall page links to
 deleting all editorial notes, as it does for any module with content. Once
-they are gone, uninstalling removes the module's tables and removes the Add
-note button from every toolbar. The content is untouched.
+they are gone, uninstalling removes the module's tables, its settings, its
+clean-up queue and the entries of its email limit, and removes the Add note
+button from every toolbar. The content is untouched.
 
 **Q: Can I add notes to fields inside Paragraphs?**
 
@@ -541,8 +569,9 @@ A: No. See the issue queue for plans.
 
 A: People with "Use editorial notes" who can edit the content and see the
 field the note is on, and people with "View the notes overview" who can view
-the content and the field, in the overview. Administrators of notes see every
-note. Nobody else.
+the content and the field (and, while it has a newer draft, read that
+draft), in the overview. Administrators of notes see every note. Nobody
+else.
 
 
 ## Maintainers

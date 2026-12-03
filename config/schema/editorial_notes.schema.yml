@@ -47,3 +47,7 @@ editorial_notes.settings:
         Range:
           min: 0
           max: 3650
+
+views.field.editorial_notes_quote:
+  type: views.field.field
+  label: 'Quoted text of an editorial note'

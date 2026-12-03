@@ -57,6 +57,16 @@ class Notifier implements DestructableInterface {
    */
   public const FLOOD_WINDOW = 3600;
 
+  /**
+   * The start of every flood identifier, "uid-" and the author's user ID.
+   *
+   * Core's flood backends forget identifiers by a prefix followed by a dash,
+   * which is how uninstalling clears them all.
+   *
+   * @see \Drupal\Core\Flood\PrefixFloodInterface::clearByPrefix()
+   */
+  public const FLOOD_PREFIX = 'uid';
+
   public function __construct(
     protected MailManagerInterface $mailManager,
     protected ConfigFactoryInterface $configFactory,
@@ -202,7 +212,7 @@ class Notifier implements DestructableInterface {
       // would only surface on some later page, about nothing in particular.
       '_error_message' => '',
     ];
-    $flood_id = 'uid:' . $author->id();
+    $flood_id = self::FLOOD_PREFIX . '-' . $author->id();
     $queued = 0;
     foreach ($recipients as $recipient) {
       $user = $recipient['user'];

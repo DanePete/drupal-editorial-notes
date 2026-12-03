@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\editorial_notes\FunctionalJavascript;
 
+use Drupal\Core\Entity\Entity\EntityFormDisplay;
+use Drupal\editorial_notes\Anchor;
 use Drupal\editorial_notes\NoteThreadInterface;
+use Drupal\field\Entity\FieldConfig;
+use Drupal\field\Entity\FieldStorageConfig;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -229,6 +233,79 @@ JS);
     $this->getSession()->getPage()->find('xpath', "//button[span[text()='Source']]")?->click();
     $this->assertSession()->waitForElementVisible('css', '.ck-editor__editable', static::WAIT);
     $this->waitForHighlights(['brown fox', 'lazy dog']);
+  }
+
+  /**
+   * Notes on reordered items of a multiple-value field stay on their text.
+   *
+   * A note whose text is now in another item of its field is placed in that
+   * item's editor. It must stay there however the editors come and go:
+   * reopening another note hands every editor its notes again, and "Add
+   * another item" rebuilds every editor of the field, one after another, while
+   * the notes are already loaded.
+   */
+  public function testReorderedItemsKeepTheirNotes(): void {
+    FieldStorageConfig::create([
+      'field_name' => 'field_sections',
+      'entity_type' => 'node',
+      'type' => 'text_long',
+      'cardinality' => -1,
+    ])->save();
+    FieldConfig::create([
+      'field_name' => 'field_sections',
+      'entity_type' => 'node',
+      'bundle' => 'article',
+      'label' => 'Sections',
+    ])->save();
+    EntityFormDisplay::load('node.article.default')?->setComponent('field_sections', ['type' => 'text_textarea'])->save();
+    $node = $this->createArticle('<p>The quick brown fox.</p>', [
+      'field_sections' => [
+        ['value' => '<p>Alpha intro. The payment terms apply.</p>', 'format' => 'notes_html'],
+        ['value' => '<p>The merger clause stays.</p>', 'format' => 'notes_html'],
+      ],
+    ]);
+    $manager = $this->container->get('editorial_notes.manager');
+    // As a save after the two items swapped places leaves them: each note
+    // names the other item.
+    $merger = $manager->createThread($node, 'field_sections', 0, new Anchor('merger clause', 'The ', ' stays.', 4, 17), 'Check the merger clause.', [], $this->editor);
+    $payment = $manager->createThread($node, 'field_sections', 1, new Anchor('payment terms', 'Alpha intro. The ', ' apply.', 17, 30), 'Check the payment terms.', [], $this->editor);
+    $done = $manager->createThread($node, 'field_sections', 0, new Anchor('Alpha intro', '', '. The', 0, 11), 'Done.', [], $this->editor);
+    $manager->setResolved($done, TRUE, $this->editor);
+
+    $this->drupalLogin($this->editor);
+    $this->drupalGet($node->toUrl('edit-form'));
+    $this->waitForNotes();
+    $this->waitForHighlights(['payment terms', 'merger clause']);
+    $this->assertSession()->elementNotExists('css', '.editorial-note.is-detached');
+
+    // Reopen the resolved note.
+    $page = $this->getSession()->getPage();
+    $page->pressButton('Resolved 1');
+    $this->waitForThread('Alpha intro')->find('css', '[data-action="status"]')?->click();
+    $this->assertSession()->assertNoElementAfterWait('css', '.editorial-notes__list .editorial-note', static::WAIT);
+    $page->pressButton('Open 3');
+    $this->waitForHighlights(['Alpha intro', 'payment terms', 'merger clause']);
+
+    // Add an item, and save once its box is there. The form already offers
+    // one empty item after the two filled ones.
+    $editors = "document.querySelectorAll('.field--name-field-sections .ck-editor').length";
+    $this->assertSame(3, $this->getSession()->evaluateScript($editors));
+    $page->pressButton('Add another item');
+    $this->assertTrue($this->getSession()->wait(static::WAIT, "$editors === 4"), 'The new item has an editor.');
+    $this->saveForm();
+
+    $storage = $this->container->get('entity_type.manager')->getStorage('editorial_note_thread');
+    $state = [];
+    foreach (['merger' => $merger, 'payment' => $payment, 'done' => $done] as $key => $thread) {
+      $saved = $storage->loadUnchanged((int) $thread->id());
+      assert($saved instanceof NoteThreadInterface);
+      $state[$key] = ['detached' => $saved->isDetached(), 'delta' => $saved->getDelta()];
+    }
+    $this->assertSame([
+      'merger' => ['detached' => FALSE, 'delta' => 1],
+      'payment' => ['detached' => FALSE, 'delta' => 0],
+      'done' => ['detached' => FALSE, 'delta' => 0],
+    ], $state, 'Every note is saved on the item its text is in.');
   }
 
 }

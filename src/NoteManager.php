@@ -452,6 +452,13 @@ class NoteManager {
    * @throws \Drupal\editorial_notes\Exception\NoteValidationException
    */
   public function moveThread(NoteThreadInterface $thread, ContentEntityInterface $host, string $field_name, int $delta, Anchor $anchor, AccountInterface $account): void {
+    // The note may land in this translation, where it would hold back its
+    // publishing: a shared note can be moved from any translation's form,
+    // so edit access to the one named is checked here, not only to the
+    // note's current place.
+    if (!$this->hosts->access($host, $account, $field_name, 'update')->isAllowed()) {
+      throw new NoteValidationException(new TranslatableMarkup('Notes cannot be added to this field.'));
+    }
     $this->assertNotableField($host, $field_name, $delta, $account);
     $thread->setLocation($field_name, $delta)
       ->setAnchor($anchor)

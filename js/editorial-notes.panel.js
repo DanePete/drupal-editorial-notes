@@ -478,6 +478,9 @@
      *
      * A note whose passage is not in its own item is looked for in the
      * other items of its field, since multiple-value items can be reordered.
+     * A note keeps to one editor: one already placed in another item stays
+     * there, and a note no editor could place is looked for again as each
+     * editor of its field arrives, since editors become ready one by one.
      *
      * @param {object[]} editors
      *   The editors to fill.
@@ -486,8 +489,31 @@
       const open = [...this.threads.values()].filter((t) => !t.resolved);
       editors.forEach((editor) => {
         const mine = open.filter(
-          (t) => t.field === editor.field && t.delta === editor.delta,
+          (t) =>
+            t.field === editor.field &&
+            t.delta === editor.delta &&
+            ![...this.editors].some(
+              (other) =>
+                other !== editor &&
+                other.hasThread(t.uuid) &&
+                other.hasMarker(t.uuid),
+            ),
         );
+        // Notes of this field that the editor holding them could not place.
+        open.forEach((thread) => {
+          if (thread.field !== editor.field || editor.hasThread(thread.uuid)) {
+            return;
+          }
+          const holder = this.editorOf(thread.uuid);
+          if (
+            holder &&
+            holder !== editor &&
+            !holder.hasMarker(thread.uuid) &&
+            editor.tryAnchor(thread)
+          ) {
+            holder.removeThread(thread.uuid);
+          }
+        });
         const missing = editor.anchorThreads(mine);
         missing.forEach((uuid) => {
           const thread = this.threads.get(uuid);

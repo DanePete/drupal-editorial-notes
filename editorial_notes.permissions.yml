@@ -9,7 +9,7 @@ access editorial notes:
 
 view editorial notes overview:
   title: 'View the notes overview'
-  description: 'See the overview of notes on content the user can view, including content they cannot edit. The overview shows the quoted text and who wrote each note; notes on fields the user cannot see are left out.'
+  description: 'See the overview of notes on content the user can view, including content they cannot edit. The overview shows the quoted text and who wrote each note; notes on fields the user cannot see are left out, and so are notes on content with a newer draft the user may not read.'
   restrict access: true
 
 publish with open editorial notes:

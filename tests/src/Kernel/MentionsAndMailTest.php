@@ -329,7 +329,7 @@ class MentionsAndMailTest extends EditorialNotesKernelTestBase {
     $node = $this->createArticle();
     $flood = $this->container->get('flood');
     for ($i = 0; $i < Notifier::FLOOD_THRESHOLD; $i++) {
-      $flood->register(Notifier::FLOOD_EVENT, Notifier::FLOOD_WINDOW, 'uid:' . $this->editor->id());
+      $flood->register(Notifier::FLOOD_EVENT, Notifier::FLOOD_WINDOW, Notifier::FLOOD_PREFIX . '-' . $this->editor->id());
     }
     $thread = $this->startNote($node, 'quick', $this->editor, '@northwind_reviewer look', [(int) $this->reviewer->id()]);
     $this->assertSame([], $this->getMails());

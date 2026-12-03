@@ -374,6 +374,54 @@ JS);
   }
 
   /**
+   * A note on a common phrase is found however often the phrase occurs.
+   *
+   * Every occurrence of the quote is a candidate, so the one whose context
+   * matches wins even past the thousandth, both when its context is intact
+   * and when part of it changed.
+   */
+  public function testAnchoringPastManyOccurrences(): void {
+    $node = $this->createArticle();
+    $this->drupalLogin($this->editor);
+    $this->drupalGet($node->toUrl('edit-form'));
+    $this->waitForNotes();
+    $results = $this->withEditor(<<<JS
+  const a = editor.plugins.get('EditorialNotesEditing').constructor.anchoring;
+  const parts = [];
+  for (let i = 0; i < 3000; i += 1) {
+    parts.push('Clause ' + i + ' applies to the buyer.');
+  }
+  const text = parts.join(' ');
+  const target = text.indexOf('Clause 2500 ') + 'Clause 2500 '.length;
+  const intact = a.anchorFor(text, target, target + 'applies'.length);
+  // The text before the passage was edited: only "Clause 2500 " is left of
+  // the stored context, which still beats every other occurrence.
+  const edited = { ...intact, prefix: 'Changed wording. Clause 2500 ' };
+  // A stored offset far from the passage does not pull the match away.
+  const moved = { ...intact, start: 0, end: 7 };
+  return {
+    target,
+    intact: a.findAnchor(text, intact),
+    edited: a.findAnchor(text, edited),
+    moved: a.findAnchor(text, moved),
+    nearest: a.findAnchor('ab ab ab ab', { exact: 'ab', prefix: '', suffix: '', start: 7 }),
+    tie: a.findAnchor('xab xab', { exact: 'ab', prefix: 'x', suffix: '', start: 3 }),
+    edge: a.findAnchor('ab', { exact: 'ab', prefix: 'zzz', suffix: 'zzz', start: 0 }),
+    // A one-letter quote in 200,000 letters: 200,000 candidates, all looked at.
+    many: a.findAnchor('e'.repeat(199999) + 'x', { exact: 'e', prefix: '', suffix: 'x', start: 0 }),
+  };
+JS);
+    $expected = ['start' => $results['target'], 'end' => $results['target'] + 7];
+    $this->assertEquals($expected, $results['intact'], 'The 2,501st occurrence, whose context is intact, is found.');
+    $this->assertEquals($expected, $results['edited'], 'Partly matching context still finds it.');
+    $this->assertEquals($expected, $results['moved'], 'Context outweighs the stored offset.');
+    $this->assertEquals(['start' => 6, 'end' => 8], $results['nearest'], 'Without context the nearest occurrence wins.');
+    $this->assertEquals(['start' => 1, 'end' => 3], $results['tie'], 'Of two equally good and equally near, the first wins.');
+    $this->assertEquals(['start' => 0, 'end' => 2], $results['edge']);
+    $this->assertEquals(['start' => 199998, 'end' => 199999], $results['many'], 'The last of 199,999 occurrences, the only one followed by its context, is found.');
+  }
+
+  /**
    * Returns the ID of a note's first message.
    */
   protected function firstMessageId(int|string|null $thread_id): int {

@@ -4,18 +4,22 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\editorial_notes\Kernel;
 
+use Drupal\Core\DependencyInjection\ContainerBuilder;
+use Drupal\Core\Flood\DatabaseBackend;
 use Drupal\editor\Entity\Editor;
 use Drupal\editorial_notes\Anchor;
 use Drupal\editorial_notes\Hook\EditorialNotesHooks;
 use Drupal\editorial_notes\Hook\EntityHooks;
 use Drupal\editorial_notes\NoteMessageInterface;
 use Drupal\editorial_notes\NoteThreadInterface;
+use Drupal\editorial_notes\Notifier;
 use Drupal\editorial_notes\Plugin\QueueWorker\FieldNotesPurge;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\field\Entity\FieldStorageConfig;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * Tests notes following deleted people and fields, and uninstalling.
@@ -23,9 +27,24 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 #[CoversClass(EntityHooks::class)]
 #[CoversClass(EditorialNotesHooks::class)]
 #[CoversClass(FieldNotesPurge::class)]
+#[CoversClass(Notifier::class)]
 #[Group('editorial_notes')]
 #[RunTestsInSeparateProcesses]
 class LifecycleTest extends EditorialNotesKernelTestBase {
+
+  /**
+   * {@inheritdoc}
+   *
+   * Uses the flood backend sites use, which keeps entries in the database,
+   * instead of kernel tests' in-memory one, which a container rebuild empties.
+   */
+  public function register(ContainerBuilder $container): void {
+    parent::register($container);
+    $container->register('flood', DatabaseBackend::class)
+      ->addArgument(new Reference('database'))
+      ->addArgument(new Reference('request_stack'))
+      ->addArgument(new Reference('datetime.time'));
+  }
 
   /**
    * A deleted person's words stay, without their name, mentions or reactions.
@@ -119,7 +138,16 @@ class LifecycleTest extends EditorialNotesKernelTestBase {
    * Uninstalling removes the button, the tables, the config and the queue.
    */
   public function testUninstall(): void {
-    $this->createArticle();
+    $node = $this->createArticle();
+    // A mention sends an email, which the mail limit counts in the flood
+    // table, and fills the mention directory's cache.
+    $this->assertNotEmpty($this->container->get('editorial_notes.mention_directory')->entries());
+    $thread = $this->startNote($node, 'quick', $this->editor, '@northwind_reviewer please check', [(int) $this->reviewer->id()]);
+    $this->assertCount(1, $this->getMails(['id' => 'editorial_notes_mention']));
+    $database = $this->container->get('database');
+    $this->assertSame(1, $this->floodRows(), 'The email was counted.');
+    // Notes are content: Drupal asks for them to be deleted first.
+    $this->manager()->deleteThread($thread, $this->editor);
     $editor = Editor::load('notes_html');
     $this->assertContains(EditorialNotesHooks::TOOLBAR_ITEM, $editor?->getSettings()['toolbar']['items']);
     $this->container->get('queue')->get(FieldNotesPurge::QUEUE)->createItem([
@@ -144,6 +172,24 @@ class LifecycleTest extends EditorialNotesKernelTestBase {
     }
     $this->assertTrue($this->config('editorial_notes.settings')->isNew());
     $this->assertSame(0, $this->container->get('queue')->get(FieldNotesPurge::QUEUE)->numberOfItems());
+    $this->assertSame(0, $this->floodRows(), 'The mail limit\'s flood entries are gone.');
+    $this->assertFalse($this->container->get('cache.default')->get('editorial_notes:mention_directory'), 'The mention directory is no longer cached.');
+    $this->assertTrue($database->schema()->tableExists('flood'), 'Other modules\' flood entries stay.');
+  }
+
+  /**
+   * Counts the flood entries of the note mail limit.
+   */
+  protected function floodRows(): int {
+    $database = $this->container->get('database');
+    if (!$database->schema()->tableExists('flood')) {
+      return 0;
+    }
+    return (int) $database->select('flood', 'f')
+      ->condition('f.event', Notifier::FLOOD_EVENT)
+      ->countQuery()
+      ->execute()
+      ?->fetchField();
   }
 
   /**

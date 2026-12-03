@@ -9,6 +9,8 @@ use Drupal\Component\Utility\Html;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Extension\Requirement\RequirementSeverity;
+use Drupal\Core\Flood\FloodInterface;
+use Drupal\Core\Flood\PrefixFloodInterface;
 use Drupal\Core\Hook\Attribute\Hook;
 use Drupal\Core\Queue\QueueFactory;
 use Drupal\Core\Routing\RouteMatchInterface;
@@ -17,6 +19,7 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Template\Attribute;
 use Drupal\Core\Url;
 use Drupal\editorial_notes\NoteManager;
+use Drupal\editorial_notes\Notifier;
 use Drupal\editorial_notes\Plugin\QueueWorker\FieldNotesPurge;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -40,6 +43,7 @@ class EditorialNotesHooks {
     protected QueueFactory $queueFactory,
     #[Autowire(service: 'logger.channel.editorial_notes')]
     protected LoggerInterface $logger,
+    protected FloodInterface $flood,
   ) {}
 
   /**
@@ -186,6 +190,10 @@ class EditorialNotesHooks {
    * editor's dependency on the modules providing its toolbar items, so
    * without this the formats would keep pointing at a button that no longer
    * exists and fail validation the next time someone saves them.
+   *
+   * Also empties the clean-up queue and forgets the mail limit's flood
+   * entries. Core flushes every cache bin when a module is uninstalled, so
+   * the mention directory's cache entry goes with them.
    */
   #[Hook('module_preuninstall')]
   public function modulePreuninstall(string $module): void {
@@ -205,6 +213,9 @@ class EditorialNotesHooks {
       $editor->setSettings($settings)->save();
     }
     $this->queueFactory->get(FieldNotesPurge::QUEUE)->deleteQueue();
+    if ($this->flood instanceof PrefixFloodInterface) {
+      $this->flood->clearByPrefix(Notifier::FLOOD_EVENT, Notifier::FLOOD_PREFIX);
+    }
   }
 
   /**

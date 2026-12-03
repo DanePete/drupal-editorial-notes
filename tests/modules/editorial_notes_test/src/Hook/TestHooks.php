@@ -6,6 +6,7 @@ namespace Drupal\editorial_notes_test\Hook;
 
 use Drupal\Core\Access\AccessResult;
 use Drupal\Core\Access\AccessResultInterface;
+use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Field\FieldDefinitionInterface;
 use Drupal\Core\Field\FieldItemListInterface;
 use Drupal\Core\Hook\Attribute\Hook;
@@ -28,6 +29,14 @@ class TestHooks {
    * State key: user ID => display name.
    */
   public const DISPLAY_NAMES = 'editorial_notes_test.display_names';
+
+  /**
+   * State key: "entity_type:langcode" => operation => user IDs denied.
+   *
+   * Works like a per-language access module: one translation of the content
+   * is closed to the accounts listed.
+   */
+  public const HOST_ACCESS = 'editorial_notes_test.host_access';
 
   public function __construct(protected StateInterface $state) {}
 
@@ -54,6 +63,23 @@ class TestHooks {
       $langcode = $items->getEntity()->language()->getId();
       $uids = array_merge($uids, $denied[$field_definition->getName() . ':' . $langcode][$operation] ?? []);
     }
+    return AccessResult::forbiddenIf(in_array((int) $account->id(), $uids, TRUE))->setCacheMaxAge(0);
+  }
+
+  /**
+   * Implements hook_entity_access().
+   *
+   * @param \Drupal\Core\Entity\EntityInterface $entity
+   *   The entity, in the translation asked about.
+   * @param string $operation
+   *   The operation.
+   * @param \Drupal\Core\Session\AccountInterface $account
+   *   The account.
+   */
+  #[Hook('entity_access')]
+  public function entityAccess(EntityInterface $entity, string $operation, AccountInterface $account): AccessResultInterface {
+    $denied = $this->state->get(self::HOST_ACCESS, []);
+    $uids = $denied[$entity->getEntityTypeId() . ':' . $entity->language()->getId()][$operation] ?? [];
     return AccessResult::forbiddenIf(in_array((int) $account->id(), $uids, TRUE))->setCacheMaxAge(0);
   }
 

@@ -34,11 +34,46 @@ class ViewsHooks {
    */
   public const MAX_CHECKED = 10000;
 
+  /**
+   * The columns that hold the content's own text.
+   */
+  public const TEXT_COLUMNS = ['quote', 'prefix', 'suffix'];
+
   public function __construct(
     protected NoteHosts $hosts,
     protected AccountInterface $currentUser,
     protected EntityTypeManagerInterface $entityTypeManager,
   ) {}
+
+  /**
+   * Implements hook_views_pre_build().
+   *
+   * The table style sorts on any field the URL's "order" parameter names,
+   * whether the view lets people sort on it or not. For someone who cannot
+   * see every note, a sort on the quoted text or its context would decide
+   * which notes preExecute() checks first, so the order of notes they
+   * cannot see would show through. The view then sorts as it would with no
+   * "order" at all.
+   */
+  #[Hook('views_pre_build')]
+  public function preBuild(ViewExecutable $view): void {
+    if (!$this->restricts($view)) {
+      return;
+    }
+    $request = $view->getRequest();
+    $order = $request->query->get('order');
+    if (!is_string($order)) {
+      return;
+    }
+    $fields = $view->display_handler->getOption('fields');
+    $field = is_array($fields) ? ($fields[$order] ?? NULL) : NULL;
+    if (!is_array($field) || ($field['table'] ?? NULL) !== 'editorial_note_thread' || !in_array($field['field'] ?? NULL, self::TEXT_COLUMNS, TRUE)) {
+      return;
+    }
+    $query = $request->query->all();
+    unset($query['order'], $query['sort']);
+    $view->setRequest($request->duplicate($query));
+  }
 
   /**
    * Implements hook_views_pre_execute().
