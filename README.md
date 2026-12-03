@@ -464,8 +464,9 @@ there.
 ### Building the plugin
 
 The CKEditor 5 plugin's source is in `js/ckeditor5_plugins/editorialNotes`.
-It is built against Drupal core's CKEditor 5 DLL, as core's own plugins are,
-so nothing of CKEditor itself is bundled:
+Imports from CKEditor are webpack externals, as in core's own plugins, so
+nothing of CKEditor itself is bundled. The one built file uses the CKEditor 5
+that core loads: the `CKEDITOR` global on Drupal 12, the DLL on Drupal 11.
 
 ```
 npm install

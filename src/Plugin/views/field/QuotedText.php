@@ -35,7 +35,7 @@ class QuotedText extends EntityField {
   /**
    * {@inheritdoc}
    */
-  public function clickSortable() {
+  public function clickSortable(): bool {
     return $this->maySort() && parent::clickSortable();
   }
 

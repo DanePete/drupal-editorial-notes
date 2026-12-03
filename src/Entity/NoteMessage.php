@@ -16,7 +16,6 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\editorial_notes\Access\NoteMessageAccessControlHandler;
 use Drupal\editorial_notes\NoteMessageInterface;
 use Drupal\editorial_notes\NoteThreadInterface;
-use Drupal\user\EntityOwnerTrait;
 
 /**
  * One message in a note: the note's own text, or a reply.
@@ -53,7 +52,7 @@ use Drupal\user\EntityOwnerTrait;
 class NoteMessage extends ContentEntityBase implements NoteMessageInterface {
 
   use EntityChangedTrait;
-  use EntityOwnerTrait;
+  use TypedEntityOwnerTrait;
 
   /**
    * {@inheritdoc}

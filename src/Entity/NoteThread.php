@@ -17,7 +17,6 @@ use Drupal\editorial_notes\Anchor;
 use Drupal\editorial_notes\Form\NoteThreadDeleteForm;
 use Drupal\editorial_notes\NoteThreadInterface;
 use Drupal\editorial_notes\Views\NoteThreadViewsData;
-use Drupal\user\EntityOwnerTrait;
 use Drupal\user\UserInterface;
 
 /**
@@ -65,7 +64,7 @@ use Drupal\user\UserInterface;
 class NoteThread extends ContentEntityBase implements NoteThreadInterface {
 
   use EntityChangedTrait;
-  use EntityOwnerTrait;
+  use TypedEntityOwnerTrait;
 
   /**
    * {@inheritdoc}

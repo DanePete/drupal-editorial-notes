@@ -1,15 +1,17 @@
 /**
  * @file
- * Builds the CKEditor 5 plugin against Drupal core's CKEditor 5 DLL.
+ * Builds the CKEditor 5 plugin against the CKEditor 5 that core loads.
  *
  * This follows core's own modules/ckeditor5/webpack.config.js: every plugin
  * in js/ckeditor5_plugins is built to js/build/<plugin>.js as a UMD library
- * named CKEditor5.<plugin>, and imports from "ckeditor5/src/*" resolve to the
- * DLL core already loads, so nothing of CKEditor itself is bundled.
+ * named CKEditor5.<plugin>, and nothing of CKEditor itself is bundled.
  *
- * The DLL manifest is found through Node's module resolution: from this
- * module's own node_modules after "npm install", or from core's when
- * NODE_PATH points at core/node_modules.
+ * Imports from "ckeditor5/src/*" are webpack externals, resolved when the
+ * plugin loads. Drupal 12 loads CKEditor 5's UMD build, the CKEDITOR global,
+ * and deprecates the DLL (CKEditor5.dll()) that Drupal 11 loads instead; the
+ * same file uses whichever core provides, testing for CKEDITOR as core's own
+ * DLL shim does. CKEditor 4 also used that global name, so the test asks for
+ * one of CKEditor 5's classes.
  */
 
 /* eslint-disable import/no-unresolved */
@@ -20,15 +22,20 @@ const fs = require('node:fs');
 const webpack = require('webpack');
 const TerserPlugin = require('terser-webpack-plugin');
 
-const manifest = require.resolve(
-  'ckeditor5/build/ckeditor5-dll.manifest.json',
-  {
-    paths: [
-      __dirname,
-      ...(process.env.NODE_PATH || '').split(path.delimiter).filter(Boolean),
-    ],
-  },
-);
+/**
+ * Maps "ckeditor5/src/<package>" to CKEDITOR, or to the DLL's module.
+ */
+function ckeditorExternal({ request }, callback) {
+  const match = /^ckeditor5\/src\/([\w-]+)$/.exec(request || '');
+  if (!match) {
+    callback();
+    return;
+  }
+  callback(
+    null,
+    `var (typeof CKEDITOR !== 'undefined' && CKEDITOR.Plugin ? CKEDITOR : CKEditor5.dll('./src/${match[1]}.js'))`,
+  );
+}
 
 const pluginsDir = path.resolve(__dirname, 'js/ckeditor5_plugins');
 
@@ -58,15 +65,8 @@ const builds = fs
       libraryTarget: 'umd',
       libraryExport: 'default',
     },
-    plugins: [
-      new webpack.BannerPlugin('cspell:disable'),
-      new webpack.DllReferencePlugin({
-        // eslint-disable-next-line global-require, import/no-dynamic-require
-        manifest: require(manifest),
-        scope: 'ckeditor5/src',
-        name: 'CKEditor5.dll',
-      }),
-    ],
+    plugins: [new webpack.BannerPlugin('cspell:disable')],
+    externals: [ckeditorExternal],
     module: {
       rules: [{ test: /\.svg$/, type: 'asset/source' }],
     },

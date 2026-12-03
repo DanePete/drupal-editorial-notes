@@ -68,7 +68,7 @@ class FailingMail implements MailInterface, ContainerFactoryPluginInterface {
    * @param array<string, mixed> $message
    *   The message.
    */
-  public function mail(array $message) {
+  public function mail(array $message): bool {
     $this->state->set(self::ATTEMPTS, (int) $this->state->get(self::ATTEMPTS, 0) + 1);
     if ($this->state->get(self::THROW)) {
       // Real transports quote the recipient in their errors.
